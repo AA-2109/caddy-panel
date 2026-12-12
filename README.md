@@ -15,13 +15,48 @@ export, as two separate files.
 
 ## Screenshots
 
+**Dashboard** — Caddy status, sites with upstreams and per-host
+Pi-hole DNS status, panel certificate fingerprint.
+
 ![Dashboard](docs/screenshots/dashboard.png)
+
+**Structured editor** — every Caddy option listed in the add-menus
+and the reference panel; comments stand out, unknown directives are
+preserved verbatim.
+
 ![Structured editor](docs/screenshots/editor.png)
+
+**Catalog click inserts** — clicking a subdirective in the
+reference (e.g. `health_method`) inserts it into its parent
+directive, with a chooser when several parents exist.
+
 ![Catalog click inserts a subdirective](docs/screenshots/editor-insert.png)
+
+**Raw editor with lint warnings** — validation errors and lint
+warnings (detached port, invalid IPv4) point at the exact line,
+with one-click fixes where possible.
+
 ![Raw editor lint warnings](docs/screenshots/raw-lint-warnings.png)
+
+**Pi-hole DNS** — Caddy hosts with DNS status in its own column,
+one-click add/fix, and local DNS records management.
+
 ![Pi-hole DNS](docs/screenshots/pihole.png)
+
+**Configuration history** — timestamped backups with human-readable
+dates, change summaries, colored diff view, yellow Restore.
+
 ![Configuration history](docs/screenshots/history.png)
+
+**Settings** — Pi-hole connection, panel & Caddy paths, backups to
+keep, change password, certificate regeneration.
+
 ![Settings](docs/screenshots/settings.png)
+
+**Homelab domain** — set the suffix once (`home.arpa`); new sites
+and Pi-hole records use the full name, and saving upserts the
+panel's own site in the Caddyfile automatically.
+
 ![Homelab domain settings](docs/screenshots/settings-homelab.png)
 
 ## Features
