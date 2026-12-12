@@ -15,14 +15,14 @@ export, as two separate files.
 
 ## Screenshots
 
-![Dashboard](docs/dashboard.png)
-![Structured editor](docs/editor.png)
-![Catalog click inserts a subdirective](docs/editor-insert.png)
-![Raw editor lint warnings](docs/raw-lint-warnings.png)
-![Pi-hole DNS](docs/pihole.png)
-![Configuration history](docs/history.png)
-![Settings](docs/settings.png)
-![Homelab domain settings](docs/settings-homelab.png)
+![Dashboard](docs/screenshots/dashboard.png)
+![Structured editor](docs/screenshots/editor.png)
+![Catalog click inserts a subdirective](docs/screenshots/editor-insert.png)
+![Raw editor lint warnings](docs/screenshots/raw-lint-warnings.png)
+![Pi-hole DNS](docs/screenshots/pihole.png)
+![Configuration history](docs/screenshots/history.png)
+![Settings](docs/screenshots/settings.png)
+![Homelab domain settings](docs/screenshots/settings-homelab.png)
 
 ## Features
 
