@@ -1,5 +1,10 @@
 # Caddy Panel
 
+[![Tests](https://github.com/AA-2109/caddy-panel/actions/workflows/tests.yml/badge.svg)](https://github.com/AA-2109/caddy-panel/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+[![Last commit](https://img.shields.io/github/last-commit/AA-2109/caddy-panel)](https://github.com/AA-2109/caddy-panel/commits/main)
+
 A small web admin UI for a [Caddy](https://caddyserver.com) reverse
 proxy. It runs next to the Caddy you already have: in the same LXC
 container, or as a small panel-only Docker container. It
