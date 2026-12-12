@@ -69,7 +69,9 @@ def build_caddy_archive(config_service, client, caddy_data_dir,
         try:
             adapted = client.adapt(current)
             adapted_json = adapted.adapted_json
-            warnings.extend(adapted.warnings)
+            warnings.extend(
+                w["message"] if isinstance(w, dict) else w
+                for w in adapted.warnings)
             if adapted_json is None:
                 warnings.append(
                     "adapted JSON unavailable (no caddy binary / "

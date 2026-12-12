@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <h1>Raw Caddyfile</h1>
-  <p class="sub">Edit the file directly. Click any option in the reference panel to insert a template at the cursor. Saving validates first, backs up the current file, reloads Caddy, and rolls back automatically if Caddy rejects the new config.</p>
+  <p class="sub">Edit the file directly. Click any option in the reference panel to insert a template at the cursor. Saving validates first, backs up the current file, reloads Caddy, and rolls back automatically if Caddy rejects the new config. Validation errors point at the exact line.</p>
 </div>
 <div class="toolbar editor-toolbar">
   <button id="validate-btn" class="secondary" type="button">Validate</button>
@@ -15,7 +15,13 @@
 <div class="layout">
   <section class="card">
     <h2 class="mono break">{{ caddyfile_path }}</h2>
-    <textarea id="raw-text" rows="34" spellcheck="false">{{ text }}</textarea>
+    <div class="code-editor" id="code-editor">
+      <div class="code-gutter" aria-hidden="true"><div class="code-gutter-inner" id="code-gutter"></div></div>
+      <div class="code-scroll">
+        <pre class="code-backdrop" id="code-backdrop" aria-hidden="true"></pre>
+        <textarea id="raw-text" wrap="off" spellcheck="false" aria-label="Raw Caddyfile text">{{ text }}</textarea>
+      </div>
+    </div>
   </section>
   <aside class="card catalog">
     <h2>All Caddy options</h2>

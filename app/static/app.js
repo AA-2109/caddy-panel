@@ -23,6 +23,80 @@ function showResult(el, ok, text, warning) {
   el.className = "result " + (ok ? (warning ? "warning" : "ok") : "error");
   el.textContent = text;
 }
+// Validation errors with locations: banner lists "Line N: message"
+// entries, each clickable to jump to/highlight that line or block.
+function showErrorList(el, errors, fallback, onJump) {
+  if (!el) return false;
+  const list = (errors || []).filter((e) => e && (e.line || e.message));
+  if (!list.length) {
+    showResult(el, false, fallback);
+    return false;
+  }
+  el.className = "result error";
+  el.textContent = "";
+  const head = document.createElement("div");
+  head.textContent = list.length === 1
+    ? "Validation error — click to jump to the line:"
+    : list.length + " validation errors — click one to jump to its line:";
+  el.appendChild(head);
+  list.forEach((entry) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "error-jump";
+    btn.textContent = (entry.line
+      ? "Line " + entry.line +
+        (entry.column ? ":" + entry.column : "") + ": "
+      : "") + entry.message;
+    btn.addEventListener("click", () => {
+      if (onJump && entry.line) onJump(entry.line);
+    });
+    el.appendChild(btn);
+  });
+  return true;
+}
+function warningText(entry) {
+  if (typeof entry === "string") return entry;
+  if (!entry) return "";
+  return (entry.line ? "Line " + entry.line +
+    (entry.column ? ":" + entry.column : "") + ": " : "") +
+    (entry.message || "");
+}
+// Non-blocking lint warnings: amber banner, each entry clickable to
+// jump to its line/block, optional one-click fix button per entry.
+// `head` is the main result text (e.g. "valid with 1 warning").
+function showWarningList(el, head, warnings, onJump, onFix) {
+  if (!el) return false;
+  const list = (warnings || []).filter((w) => w);
+  el.className = "result warning";
+  el.textContent = "";
+  const headEl = document.createElement("div");
+  headEl.textContent = head;
+  el.appendChild(headEl);
+  list.forEach((entry) => {
+    const row = document.createElement("div");
+    row.className = "warning-row";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "warning-jump";
+    btn.textContent = "⚠ " + warningText(entry);
+    btn.addEventListener("click", () => {
+      if (onJump && entry && entry.line) onJump(entry.line);
+    });
+    row.appendChild(btn);
+    if (onFix && entry && entry.fix) {
+      const fixBtn = document.createElement("button");
+      fixBtn.type = "button";
+      fixBtn.className = "secondary small warning-fix";
+      fixBtn.textContent = entry.fix.action === "join"
+        ? "Fix: join to " + entry.fix.joined
+        : "Fix: use " + entry.fix.new;
+      fixBtn.addEventListener("click", () => onFix(entry));
+      row.appendChild(fixBtn);
+    }
+    el.appendChild(row);
+  });
+  return true;
+}
 function resultElement() {
   return document.getElementById("result") || document.getElementById("dns-result");
 }
@@ -89,13 +163,14 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("[data-copy]").forEach((button) => {
     button.addEventListener("click", async () => {
       const text = button.dataset.copy;
+      const original = button.textContent;
       try {
         await navigator.clipboard.writeText(text);
         button.textContent = "Copied";
       } catch (e) {
         button.textContent = "Copy failed";
       }
-      setTimeout(() => { button.textContent = "Copy"; }, 1600);
+      setTimeout(() => { button.textContent = original; }, 1600);
     });
   });
 });

@@ -76,7 +76,8 @@ def test_admin_unreachable_falls_back_to_reload_file(tmp_path):
     service, caddyfile, _ = make(tmp_path, client)
     result = service.save("app.lan {\n\trespond \"v2\"\n}\n")
     assert result.reloaded
-    assert any("caddy reload" in w for w in result.warnings)
+    assert any("caddy reload" in w["message"]
+               for w in result.warnings)
 
 
 def test_both_reload_paths_down_warns_but_saves(tmp_path):
@@ -86,7 +87,8 @@ def test_both_reload_paths_down_warns_but_saves(tmp_path):
     service, caddyfile, _ = make(tmp_path, client)
     result = service.save("app.lan {\n\trespond \"v2\"\n}\n")
     assert not result.reloaded
-    assert any("NOT reloaded" in w for w in result.warnings)
+    assert any("NOT reloaded" in w["message"]
+               for w in result.warnings)
     assert "v2" in caddyfile.read_text()
 
 

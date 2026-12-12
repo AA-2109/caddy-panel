@@ -6,6 +6,7 @@ container/host.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -15,10 +16,49 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 from caddyfile import ParseError, parse
+from lint import lint_warnings
 
 
 class CaddyError(Exception):
-    """Base class with a user-presentable message."""
+    """Base class with a user-presentable message.
+
+    ``errors`` carries structured locations where known:
+    [{"line": int|None, "column": int|None, "message": str}] so the
+    editors can highlight the offending line(s).  ``warnings``
+    carries non-blocking lint warnings in the same shape (plus an
+    optional "fix"), so they are shown even when validation fails.
+    """
+
+    def __init__(self, message, errors=None, warnings=None):
+        super().__init__(message)
+        self.errors = list(errors or [])
+        self.warnings = list(warnings or [])
+
+
+# `caddy adapt` (and the admin API /adapt) report locations as
+# "path/to/Caddyfile:3: message" or "...:3:5: message".  The path is
+# a temp file for binary adapt, so only line/column/message matter.
+_ADAPT_LOCATION_RE = re.compile(
+    r'(?:^|[\s"\'{])(?:[^\s:"\']*Caddyfile|[^\s:"\']+)'
+    r':(\d+)(?::(\d+))?:\s*([^"\'}\n]+)')
+
+
+def parse_adapt_errors(detail):
+    """Extract [{line, column, message}] from caddy adapt output."""
+    errors = []
+    seen = set()
+    for match in _ADAPT_LOCATION_RE.finditer(detail or ""):
+        line = int(match.group(1))
+        column = int(match.group(2)) if match.group(2) else None
+        message = match.group(3).strip().rstrip(",")
+        # JSON-wrapped admin API errors can leave trailing debris.
+        message = message.split('",')[0].strip()
+        if not message or (line, message) in seen:
+            continue
+        seen.add((line, message))
+        errors.append({"line": line, "column": column,
+                       "message": message})
+    return errors
 
 
 class ValidationError(CaddyError):
@@ -105,7 +145,8 @@ class CaddyClient:
             detail = (result.stderr or result.stdout or b"").decode(
                 "utf-8", "replace").strip()
             raise ValidationError(
-                detail or "caddy adapt rejected the configuration")
+                detail or "caddy adapt rejected the configuration",
+                errors=parse_adapt_errors(detail))
         return result.stdout
 
     # --- admin API ------------------------------------------------------
@@ -167,36 +208,58 @@ class CaddyClient:
                 "POST", "/adapt", body=text.encode("utf-8"),
                 content_type="text/caddyfile")
         except ReloadRejected as exc:
-            raise ValidationError(str(exc)) from exc
+            raise ValidationError(
+                str(exc),
+                errors=parse_adapt_errors(str(exc))) from exc
         return body
 
     def adapt(self, text):
-        """Validate + adapt; falls back to parser-only with a warning."""
+        """Validate + adapt; falls back to parser-only with a warning.
+
+        Lint warnings (detached ports, duplicate site addresses --
+        see lint.py) ride along on success and on validation
+        failure; they never block anything by themselves.
+        """
         try:
             document = parse(text)
         except ParseError as exc:
-            raise ValidationError(str(exc)) from exc
-        errors = document.validate()
+            raise ValidationError(
+                str(exc), errors=[exc.to_dict()]) from exc
+        lints = lint_warnings(text, document)
+        errors = document.validate_errors()
         if errors:
-            raise ValidationError("; ".join(errors))
+            raise ValidationError(
+                "; ".join(
+                    (f"line {e['line']}: " if e["line"] else "")
+                    + e["message"] for e in errors),
+                errors=errors, warnings=lints)
         try:
-            return AdaptResult(self._adapt_with_binary(text), "binary")
+            return AdaptResult(self._adapt_with_binary(text), "binary",
+                               warnings=lints)
         except AdaptUnavailable as binary_error:
             try:
                 return AdaptResult(
                     self._adapt_with_admin_api(text), "admin-api",
-                    warnings=[str(binary_error) +
-                              "; adapted via the admin API instead"])
+                    warnings=lints + [{
+                        "line": None, "column": None, "fix": None,
+                        "message": str(binary_error) +
+                        "; adapted via the admin API instead"}])
             except AdminUnreachable:
                 return AdaptResult(
                     None, "parser-only",
-                    warnings=[
+                    warnings=lints + [{
+                        "line": None, "column": None, "fix": None,
+                        "message":
                         "caddy binary not found and admin API "
                         "unreachable: validated with the built-in "
                         "parser only, Caddy itself has not checked "
-                        "this configuration"])
-            except ValidationError:
+                        "this configuration"}])
+            except ValidationError as exc:
+                exc.warnings = lints + exc.warnings
                 raise
+        except ValidationError as exc:
+            exc.warnings = lints + exc.warnings
+            raise
 
     def load(self, text, adapted_json=None):
         """POST /load; raises AdminUnreachable or ReloadRejected."""

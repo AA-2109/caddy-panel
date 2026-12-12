@@ -16,8 +16,10 @@ export, as two separate files.
 ## Screenshots
 
 ![Dashboard](docs/screenshots/dashboard.png)
+![Pi-hole DNS](docs/screenshots/pihole.png)
 ![Structured editor](docs/screenshots/editor.png)
 ![Settings](docs/screenshots/settings.png)
+![Raw editor lint warnings](docs/screenshots/raw-lint-warnings.png)
 
 ## Features
 
@@ -126,7 +128,15 @@ systemd unit additionally restricts writes to `/etc/caddy` and
    binary is available; otherwise the admin API's `POST /adapt`;
    otherwise the panel's own parser, with a clear warning in the UI.
    A validation failure shows Caddy's exact error and changes
-   nothing.
+   nothing. On top of Caddy's own validation, a small lint layer
+   warns (amber, non-blocking, clickable line jump, one-click fix
+   in the raw editor) about configs Caddy accepts but that almost
+   certainly don't mean what you intended: a detached port
+   (`reverse_proxy 127.0.0.1 :8080` — that's two upstreams), an
+   invalid IPv4 address (`127.0.0.257` — treated as a hostname),
+   a leading-zero octet (`010.0.0.1`), an out-of-range port
+   (`:0`, `:99999`), and duplicate site addresses. Saving with
+   warnings proceeds, but the warnings are always shown.
 3. On success the current Caddyfile is copied to a timestamped
    backup (last `BACKUP_KEEP`, default 20, are kept), the new file
    is written atomically, and Caddy is reloaded via the admin API

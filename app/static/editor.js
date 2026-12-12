@@ -34,11 +34,11 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.addEventListener("click", onClick);
     return btn;
   }
-  // Quiet icon action (move/delete): muted until hovered, destructive
-  // ones only turn red on hover.
+  // Icon action (move/delete): move is muted, delete is visibly red
+  // at rest (compact icon, not a giant pill).
   function iconButton(glyph, title, danger, onClick) {
     const btn = el("button",
-      "icon-btn" + (danger ? " danger-hover" : ""), glyph);
+      "icon-btn" + (danger ? " danger" : ""), glyph);
     btn.type = "button";
     btn.title = title;
     btn.setAttribute("aria-label", title);
@@ -249,6 +249,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return row;
     }
     const card = el("div", "node " + node.kind);
+    if (node.line) card.dataset.line = String(node.line);
     const head = el("div", "node-head");
     const entry = node.kind === "directive" || node.kind === "matcher"
       ? findEntry(scope, node.name) : null;
@@ -373,7 +374,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (node.kind === "directive" || node.kind === "matcher") {
       toolbar.appendChild(button(
         node.block ? "Remove block" : "Add block { }",
-        "ghost small", () => {
+        node.block ? "danger small" : "ghost small", () => {
           node.block = !node.block;
           if (!node.block) node.children = [];
           render();
@@ -423,14 +424,96 @@ document.addEventListener("DOMContentLoaded", () => {
     return {ok: response.ok, data};
   }
 
+  // Validation errors point at a line in the candidate config; map
+  // it to the deepest block starting at or before that line and
+  // highlight it. Banner entries are clickable to jump there.
+  function nodeForLine(line) {
+    let best = null;
+    treeEl.querySelectorAll(".node[data-line]").forEach((card) => {
+      if (Number(card.dataset.line) <= line) best = card;
+    });
+    return best;
+  }
+  function clearEditorErrors() {
+    treeEl.querySelectorAll(".node-error").forEach((card) =>
+      card.classList.remove("node-error"));
+    treeEl.querySelectorAll(".node-warning").forEach((card) =>
+      card.classList.remove("node-warning"));
+  }
+  // Amber lint warnings: outline the mapped block, clickable
+  // banner entries jump to it. Non-blocking, never silent.
+  function showEditorWarnings(head, warnings, jump) {
+    clearEditorErrors();
+    const jumpTo = (line) => {
+      const card = nodeForLine(line);
+      if (card) {
+        card.scrollIntoView({block: "center", behavior: "smooth"});
+      }
+    };
+    showWarningList(resultEl, head, warnings, jumpTo, null);
+    (warnings || []).forEach((entry) => {
+      if (!entry || !entry.line) return;
+      const card = nodeForLine(entry.line);
+      if (card) card.classList.add("node-warning");
+    });
+    const first = (warnings || []).find((w) => w && w.line);
+    if (jump && first) jumpTo(first.line);
+  }
+  function showEditorErrors(data, fallback) {
+    clearEditorErrors();
+    const jump = (line) => {
+      const card = nodeForLine(line);
+      if (card) {
+        card.scrollIntoView({block: "center", behavior: "smooth"});
+      }
+    };
+    showErrorList(resultEl, data.errors, fallback, jump);
+    (data.warnings || []).forEach((entry) => {
+      const row = document.createElement("div");
+      row.className = "warning-row";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "warning-jump";
+      btn.textContent = "⚠ " + warningText(entry);
+      btn.addEventListener("click", () => {
+        if (entry.line) jump(entry.line);
+      });
+      row.appendChild(btn);
+      resultEl.appendChild(row);
+      if (entry.line) {
+        const card = nodeForLine(entry.line);
+        if (card) card.classList.add("node-warning");
+      }
+    });
+    (data.errors || []).forEach((entry) => {
+      if (!entry || !entry.line) return;
+      const card = nodeForLine(entry.line);
+      if (card) card.classList.add("node-error");
+    });
+    const first = (data.errors || []).find((e) => e && e.line);
+    if (first) jump(first.line);
+  }
+  treeEl.addEventListener("input", () => {
+    clearEditorErrors();
+    if (resultEl.classList.contains("error") ||
+        resultEl.classList.contains("warning")) {
+      resultEl.className = "result";
+      resultEl.textContent = "";
+    }
+  });
+
   document.getElementById("validate-btn").addEventListener("click", async () => {
     const {ok, data} = await call("/api/validate", {model});
-    showResult(resultEl, ok && data.ok !== false,
-      data.message || data.error || "Valid.",
-      (data.warnings || []).length > 0);
+    if (!(ok && data.ok !== false)) {
+      showEditorErrors(data, data.error || "Invalid configuration.");
+      return;
+    }
     if ((data.warnings || []).length) {
-      resultEl.textContent += "\n" +
-        data.warnings.map((w) => "Warning: " + w).join("\n");
+      showEditorWarnings(data.message || "Valid.",
+        data.warnings, false);
+    } else {
+      clearEditorErrors();
+      showResult(resultEl, true, data.message || "Valid.", false);
     }
   });
   document.getElementById("save-btn").addEventListener("click", async () => {
@@ -442,10 +525,23 @@ document.addEventListener("DOMContentLoaded", () => {
       dns_remove: document.getElementById("dns-remove").checked
         ? remove : false
     });
+    if (!(ok && data.ok !== false) &&
+        (data.errors || []).some((e) => e && e.line)) {
+      showEditorErrors(data, formatSaveResult(data));
+      return;
+    }
     const dnsFailed = data.dns && data.dns.ok === false;
-    showResult(resultEl, ok && data.ok !== false,
-      formatSaveResult(data),
-      dnsFailed || (data.warnings || []).length > 0);
+    if (ok && data.ok !== false &&
+        (data.warnings || []).length) {
+      showEditorWarnings(formatSaveResult(
+        Object.assign({}, data, {warnings: []})),
+        data.warnings, false);
+    } else {
+      clearEditorErrors();
+      showResult(resultEl, ok && data.ok !== false,
+        formatSaveResult(data),
+        dnsFailed || (data.warnings || []).length > 0);
+    }
     if (ok && data.ok !== false) removedHosts.clear();
   });
 

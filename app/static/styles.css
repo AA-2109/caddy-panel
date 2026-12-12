@@ -1,7 +1,7 @@
 /* Caddy Panel — dark UI.
-   One accent colour, quiet destructive actions, monospace for config
-   values, and long unbroken strings (fingerprints, URLs, paths)
-   always wrap inside their container. */
+   One accent colour, delete/remove actions visibly red (but compact,
+   not giant pills), monospace for config values, and long unbroken
+   strings (fingerprints, URLs, paths) always wrap in their container. */
 :root{
   --bg:#0c1015; --panel:#131a22; --panel2:#18212c; --inset:#0a0e13;
   --border:#232f3d; --border-strong:#31435a;
@@ -91,6 +91,11 @@ button.ghost,.btn.ghost{background:transparent;color:var(--muted);
   border-color:transparent}
 button.ghost:hover,.btn.ghost:hover{color:var(--text);
   background:var(--panel2);filter:none}
+/* Delete/remove: clearly red at rest, stronger on hover. */
+button.danger,.btn.danger{background:rgba(242,109,109,.12);
+  color:var(--danger);border-color:rgba(242,109,109,.45)}
+button.danger:hover,.btn.danger:hover{background:rgba(242,109,109,.22);
+  border-color:var(--danger);color:#ffb3b3;filter:none}
 button.small,.btn.small{padding:.3rem .65rem;font-size:.86rem}
 button:disabled{opacity:.55;cursor:wait}
 .icon-btn{display:inline-flex;align-items:center;justify-content:center;
@@ -98,8 +103,10 @@ button:disabled{opacity:.55;cursor:wait}
   background:transparent;border:1px solid transparent;color:var(--faint);
   font-size:.95rem;line-height:1;cursor:pointer;flex:none}
 .icon-btn:hover{background:var(--panel2);color:var(--text);filter:none}
-.icon-btn.danger-hover:hover{background:var(--danger-dim);
-  color:var(--danger)}
+.icon-btn.danger{background:rgba(242,109,109,.10);color:var(--danger);
+  border-color:rgba(242,109,109,.35)}
+.icon-btn.danger:hover{background:rgba(242,109,109,.24);
+  border-color:var(--danger);color:#ffb3b3}
 .actions{display:inline-flex;gap:.15rem;align-items:center;flex:none}
 .toolbar{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center;
   margin:.8rem 0}
@@ -226,7 +233,8 @@ form .toolbar{margin-top:1.1rem}
   color:var(--muted);font-size:.9rem}
 .extra-toggle{align-self:end}
 
-/* comment / blank-line trivia: quiet rows, actions on hover */
+/* comment / blank-line trivia: quiet rows; the red delete icon stays
+   visible (dimmed) so destructive actions read as red everywhere */
 .trivia{display:flex;align-items:center;gap:.4rem;padding:.14rem .2rem;
   border-radius:6px;min-height:1.9rem}
 .trivia:hover{background:rgba(255,255,255,.025)}
@@ -238,9 +246,8 @@ form .toolbar{margin-top:1.1rem}
 .trivia .comment-text.blank{font-style:normal}
 .trivia input{flex:1;font-family:var(--mono);font-size:.86rem;
   padding:.3rem .5rem}
-.trivia .actions{opacity:0;transition:opacity .12s}
+.trivia .actions{opacity:.75;transition:opacity .12s}
 .trivia:hover .actions,.trivia:focus-within .actions{opacity:1}
-@media (hover:none){.trivia .actions{opacity:.55}}
 
 /* --- misc pages ------------------------------------------------------ */
 pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
@@ -257,6 +264,60 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
   flex-wrap:wrap}
 .dns-line{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;
   padding:.15rem 0;min-width:0}
+
+/* --- host / site lists (dashboard Sites, Pi-hole hosts+records) --- */
+.section-head{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;
+  margin:0 0 .85rem}
+.section-head h2{margin:0}
+.section-head .spacer{flex:1}
+.host-summary{color:var(--muted);font-size:.88rem}
+.summary-ok{color:var(--accent)} .summary-warn{color:var(--warn)}
+/* Aligned columns sized to content; status pill in its own column.
+   Fixed layout + % widths keep columns from sprawling with a huge
+   empty middle, and long hostnames truncate instead of pushing
+   the pill out of alignment. Scrolls in-card on mobile. */
+.host-table{min-width:700px;table-layout:fixed}
+.host-table th:nth-child(1){width:24%}
+.host-table th:nth-child(2){width:20%}
+.host-table th:nth-child(3){width:26%}
+.host-table th:nth-child(4){width:30%}
+.record-table th:nth-child(1){width:34%}
+.record-table th:nth-child(2){width:26%}
+.record-table th:nth-child(3){width:20%}
+.record-table th:nth-child(4){width:20%}
+.host-table td{padding:.6rem .6rem;vertical-align:middle}
+.host-table tbody tr:hover{background:rgba(255,255,255,.025)}
+.host-table tr.status-present td:first-child{
+  box-shadow:inset 3px 0 0 var(--accent)}
+.host-table tr.status-missing td:first-child,
+.host-table tr.status-elsewhere td:first-child{
+  box-shadow:inset 3px 0 0 var(--warn)}
+.host-table .actions-cell{text-align:right}
+.host-table th.actions-cell{text-align:right}
+.host-cell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.host-name{display:inline-block;max-width:100%;
+  font-family:var(--mono);font-size:1.02rem;line-height:1.3;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  vertical-align:bottom}
+.host-name strong{font-weight:700;color:var(--text)}
+.host-suffix{color:var(--faint);font-size:.92em}
+.mono-cell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mono-cell .mono{font-size:.9em}
+.dns-cell .badge{vertical-align:middle}
+.dns-detail{color:var(--muted);font-size:.82rem;margin-top:.25rem;
+  overflow-wrap:anywhere}
+.dns-detail .mono{color:var(--text);font-size:.92em}
+.dns-name{margin:.35rem 0 .2rem;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.dns-name .host-name{font-size:.92rem}
+.dns-name:first-child{margin-top:0}
+.arrow{color:var(--faint)}
+.host-chips{display:flex;flex-wrap:wrap;gap:.35rem;margin:.35rem 0 0}
+.chip{font-family:var(--mono);font-size:.76rem;color:var(--muted);
+  background:var(--inset);border:1px solid var(--border);
+  border-radius:999px;padding:.08rem .55rem;overflow-wrap:anywhere}
+.record-form{align-items:end}
+.record-form-btn button{width:100%;justify-content:center}
 
 /* --- responsive ------------------------------------------------------ */
 @media (max-width:980px){
@@ -279,6 +340,11 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
   .facts{grid-template-columns:1fr;gap:.1rem}
   .facts dt{margin-top:.45rem}
   button,.btn{white-space:normal}
+  /* Narrower table so the DNS status column is visible before
+     horizontal scrolling kicks in; actions scroll into view. */
+  .host-table{min-width:560px}
+  .host-name{font-size:.95rem}
+  .host-table td{padding:.55rem .45rem}
 }
 
 /* --- history ------------------------------------------------------------ */
@@ -292,3 +358,61 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
 .diff-hunk{display:block;color:var(--muted)}
 .diff-add-key{color:#a7e8c0;font-weight:700}
 .diff-del-key{color:#f3b8b8;font-weight:700}
+
+/* --- validation errors: clickable line references ------------------- */
+.error-jump{display:block;background:none;border:0;color:inherit;
+  font:inherit;font-weight:650;text-align:left;padding:.18rem 0;
+  cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.error-jump:hover{filter:brightness(1.2)}
+.node.node-error{border-color:var(--danger);
+  box-shadow:0 0 0 2px rgba(242,109,109,.35)}
+/* Lint warnings: amber, clickable, optional one-click fix */
+.warning-row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  margin-top:.25rem}
+.warning-jump{background:none;border:0;color:inherit;font:inherit;
+  font-weight:650;text-align:left;padding:.18rem 0;cursor:pointer;
+  text-decoration:underline;text-underline-offset:3px}
+.warning-jump:hover{filter:brightness(1.2)}
+.warning-fix{flex:none}
+.node.node-warning{border-color:var(--warn);
+  box-shadow:0 0 0 2px rgba(240,179,94,.35)}
+
+/* --- raw editor: line-number gutter + error-line highlight ---------- */
+/* Textarea text is transparent; the backdrop <pre> behind it renders
+   the same text (identical font/padding) so error lines can carry a
+   red background. Gutter and backdrop scroll in sync. */
+.code-editor{display:flex;background:var(--inset);
+  border:1px solid var(--border);border-radius:var(--radius-s);
+  overflow:hidden;height:min(68vh,640px);min-height:320px}
+.code-editor:focus-within{border-color:var(--accent);
+  box-shadow:0 0 0 3px var(--accent-dim)}
+.code-gutter{flex:none;width:3.4rem;overflow:hidden;
+  background:rgba(255,255,255,.02);
+  border-right:1px solid var(--border);color:var(--faint);
+  font-family:var(--mono);font-size:.88rem;line-height:1.55;
+  text-align:right;user-select:none}
+.code-gutter-inner{padding:.7rem .55rem .7rem 0;will-change:transform}
+.code-gutter-inner span{display:block}
+.code-gutter-inner span.error-line{color:#fff;font-weight:700;
+  background:var(--danger);border-radius:3px}
+.code-gutter-inner span.warning-line{color:#1a1206;font-weight:700;
+  background:var(--warn);border-radius:3px}
+.code-scroll{position:relative;flex:1;min-width:0}
+.code-backdrop,.code-scroll textarea{position:absolute;inset:0;
+  margin:0;padding:.7rem .8rem;border:0;border-radius:0;
+  font-family:var(--mono);font-size:.88rem;line-height:1.55;
+  white-space:pre;tab-size:4}
+.code-backdrop{overflow:hidden;color:var(--text);
+  pointer-events:none}
+.code-backdrop span{display:block;min-height:1.55em}
+.code-backdrop span.error-line{
+  background:rgba(242,109,109,.25);
+  box-shadow:inset 3px 0 0 var(--danger)}
+.code-backdrop span.warning-line{
+  background:rgba(240,179,94,.22);
+  box-shadow:inset 3px 0 0 var(--warn)}
+.code-scroll textarea{background:transparent;color:transparent;
+  caret-color:var(--text);overflow:auto;resize:none;width:100%;
+  height:100%}
+.code-scroll textarea:focus{box-shadow:none;outline:none}
+.code-scroll textarea::selection{background:rgba(108,184,245,.35)}

@@ -16,6 +16,7 @@ its admin API. It runs in the same LXC container as Caddy.
 | `caddyfile.py` | Lossless-enough Caddyfile parser/serializer + structured-model apply |
 | `catalog.py` | Directive catalog data (464 entries) driving both editors |
 | `caddy_client.py` | Caddy binary (`adapt`/`reload`/`version`) + admin API (`/config/`, `/load`, `/adapt`) |
+| `lint.py` | Non-blocking lint warnings over the parsed config: detached ports, duplicate site addresses, invalid/leading-zero IPv4, out-of-range ports. Structured `{line, column, message, fix}`; rides along on adapt success and failure, never blocks a save |
 | `config_service.py` | Safe save pipeline: validate → backup → atomic write → reload → rollback; history |
 | `pihole.py` | Pi-hole v6/v5 local-DNS + Teleporter client (stdlib `urllib` only) |
 | `backup.py` | Caddy archive building, Teleporter filename, audit log |

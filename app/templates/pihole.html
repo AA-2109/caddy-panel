@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_hosts.html" import host_row, host_name, host_summary %}
 {% block title %}Pi-hole DNS · Caddy Panel{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Pi-hole local DNS</h1>
@@ -14,33 +15,53 @@
   <div id="result" class="result"></div>
 </section>
 
-<section class="card"><h2>Caddy hosts</h2>
+<section class="card">
+  <div class="section-head"><h2>Caddy hosts</h2>
+  {% if host_statuses %}{{ host_summary(host_statuses) }}{% endif %}</div>
 {% if host_statuses %}
-<div class="table-wrap"><table><tr><th>Hostname</th><th>DNS status</th><th></th></tr>
-{% for item in host_statuses %}<tr><td><code>{{ item.hostname }}</code></td>
-<td>{% if item.status == "present" %}<span class="badge ok">present</span>
-{% elif item.status == "missing" %}<span class="badge warn">missing</span>
-{% elif item.status == "elsewhere" %}<span class="badge warn">points elsewhere ({{ item.current }})</span>
-{% else %}<span class="badge">{{ item.status }}</span>{% endif %}</td>
-<td>{% if item.status in ("missing", "elsewhere") %}<button class="small secondary dns-fix" data-hostname="{{ item.hostname }}">{{ "Add" if item.status == "missing" else "Fix" }}</button>{% endif %}</td></tr>{% endfor %}
-</table></div>
+<div class="table-wrap">
+<table class="host-table">
+  <thead><tr><th>Hostname</th><th>Proxies to</th><th>Pi-hole DNS</th><th class="actions-cell">Actions</th></tr></thead>
+  <tbody>
+{% for item in host_statuses %}
+  {{ host_row(item, homelab.domain, pihole.record_ip, url_for('editor')) }}
+{% endfor %}
+  </tbody>
+</table>
+</div>
 {% else %}<p class="muted">No hostnames found in Caddy site addresses.</p>{% endif %}
 </section>
 
-<section class="card"><h2>Local DNS records</h2>
+<section class="card">
+  <div class="section-head"><h2>Local DNS records</h2>
+  {% if records %}<span class="host-summary">{{ records|length }} record{{ "s" if records|length != 1 }} in Pi-hole</span>{% endif %}</div>
 {% if records %}
-<div class="table-wrap"><table><tr><th>Hostname</th><th>IP / target</th><th>Type</th><th></th></tr>
-{% for record in records %}<tr><td><code>{{ record.hostname }}</code></td><td>{{ record.ip or record.target }}</td><td>{{ record.kind }}</td>
-<td><button class="small ghost dns-delete" title="Delete record" data-hostname="{{ record.hostname }}" data-ip="{{ record.ip }}" data-kind="{{ record.kind }}" data-target="{{ record.target or '' }}">Delete</button></td></tr>{% endfor %}
-</table></div>
+<div class="table-wrap">
+<table class="host-table record-table">
+  <thead><tr><th>Hostname</th><th>IP / target</th><th>Type</th><th class="actions-cell">Actions</th></tr></thead>
+  <tbody>
+{% for record in records %}
+  <tr>
+    <td class="host-cell">{{ host_name(record.hostname, homelab.domain) }}</td>
+    <td class="mono-cell"><span class="mono">{{ record.ip or record.target }}</span></td>
+    <td><span class="badge">{{ record.kind }}</span>
+      {% if record.hostname in caddy_hostnames %}<span class="badge ok">Caddy host</span>{% endif %}</td>
+    <td class="actions-cell">
+      <button class="small danger dns-delete" title="Delete record" data-hostname="{{ record.hostname }}" data-ip="{{ record.ip }}" data-kind="{{ record.kind }}" data-target="{{ record.target or '' }}">Delete</button>
+    </td>
+  </tr>
+{% endfor %}
+  </tbody>
+</table>
+</div>
 {% else %}<p class="muted">No local records returned by Pi-hole.</p>{% endif %}
 <h3>Add record manually</h3>
 <form id="add-record-form">
-  <div class="args">
-    <div class="field"><label>Hostname</label><input name="hostname" placeholder="app.home.lan" required></div>
+  <div class="args record-form">
+    <div class="field"><label>Hostname</label><input name="hostname" placeholder="app.{{ homelab.domain or 'home.lan' }}" required></div>
     <div class="field"><label>IP address</label><input name="ip" placeholder="{{ pihole.record_ip }}" value="{{ pihole.record_ip }}"></div>
+    <div class="field record-form-btn"><button type="submit">Add record</button></div>
   </div>
-  <div class="toolbar"><button type="submit">Add record</button></div>
 </form>
 </section>
 {% endif %}

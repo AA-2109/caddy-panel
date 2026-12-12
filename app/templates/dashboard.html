@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_hosts.html" import host_name, dns_badge, dns_detail, dns_cell, host_summary %}
 {% block title %}Dashboard · Caddy Panel{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Dashboard</h1>
@@ -51,30 +52,50 @@
 </div>
 
 <section class="card">
-  <h2>Sites</h2>
+  <div class="section-head"><h2>Sites</h2>
   {% if sites %}
-  <div class="table-wrap"><table>
-    <tr><th>Addresses</th><th>Directives</th><th>Upstreams</th><th>Pi-hole DNS</th></tr>
+    {% set all_dns = sites|map(attribute="dns")|sum(start=[]) %}
+    {% if all_dns %}{{ host_summary(all_dns) }}{% else %}<span class="host-summary">{{ sites|length }} site{{ "s" if sites|length != 1 }}</span>{% endif %}
+    <span class="spacer"></span>
+    <a class="btn small secondary" href="{{ url_for('editor') }}">Edit configuration</a>
+  {% endif %}</div>
+  {% if sites %}
+  <div class="table-wrap">
+  <table class="host-table">
+    <thead><tr><th>Hostname</th><th>Proxies to</th><th>Pi-hole DNS</th><th class="actions-cell">Actions</th></tr></thead>
+    <tbody>
     {% for site in sites %}
-    <tr>
-      <td>{% for address in site.addresses %}{% if homelab.domain and address.endswith('.' + homelab.domain) %}<code><strong>{{ address[:-(homelab.domain|length + 1)] }}</strong><span class="faint">.{{ homelab.domain }}</span></code>{% else %}<code>{{ address }}</code>{% endif %} {% endfor %}</td>
-      <td class="small">{{ site.directives|join(", ") or "—" }}</td>
-      <td class="small">{{ site.upstreams|join(", ") or "—" }}</td>
-      <td>
-        {% for dns in site.dns %}
-          <div class="dns-line"><code>{{ dns.hostname }}</code>
-          {% if dns.status == "present" %}<span class="badge ok">present</span>
-          {% elif dns.status == "missing" %}<span class="badge warn">missing</span>
-            <button class="small secondary dns-fix" data-hostname="{{ dns.hostname }}">Add</button>
-          {% elif dns.status == "elsewhere" %}<span class="badge warn">points elsewhere ({{ dns.current }})</span>
-            <button class="small secondary dns-fix" data-hostname="{{ dns.hostname }}">Fix</button>
-          {% else %}<span class="badge">{{ dns.status }}</span>{% endif %}
-          </div>
-        {% else %}<span class="muted small">—</span>{% endfor %}
+    <tr{% if site.dns %} class="status-{{ site.dns[0].status|replace(" ", "-") }}"{% endif %}>
+      <td class="host-cell">
+        {% for address in site.addresses %}{{ host_name(address, homelab.domain) }}{% if not loop.last %}<span class="faint">, </span>{% endif %}{% endfor %}
       </td>
+      <td class="mono-cell">
+        {%- if site.upstreams %}<span class="mono">{{ site.upstreams|join(", ") }}</span>
+        {%- else %}<span class="faint">—</span>{% endif %}
+        {% set chips = site.directives|reject("equalto", "reverse_proxy")|list if site.upstreams else site.directives %}
+        {% if chips %}<div class="host-chips">{% for directive in chips %}<span class="chip">{{ directive }}</span>{% endfor %}</div>{% endif %}
+      </td>
+      <td class="dns-cell">
+        {% for dns in site.dns %}
+          {% if site.dns|length > 1 %}<div class="dns-name">{{ host_name(dns.hostname, homelab.domain) }}</div>{% endif %}
+          {{ dns_cell(dns, pihole.record_ip) }}
+        {% else %}<span class="faint">—</span>{% endfor %}
+      </td>
+      <td class="actions-cell"><span class="row-actions">
+        {% for dns in site.dns if dns.status in ("missing", "elsewhere") %}
+        <button class="small dns-fix" data-hostname="{{ dns.hostname }}">{{ "Add DNS record" if dns.status == "missing" else "Fix DNS record" }}</button>
+        {% endfor %}
+        {% if site.dns %}
+        <a class="btn small secondary" href="https://{{ site.dns[0].hostname }}" target="_blank" rel="noopener">Open ↗</a>
+        <button class="small ghost" type="button" data-copy="{{ site.dns[0].hostname }}" title="Copy {{ site.dns[0].hostname }}">Copy</button>
+        {% endif %}
+        <a class="btn small ghost" href="{{ url_for('editor') }}">Edit site</a>
+      </span></td>
     </tr>
     {% endfor %}
-  </table></div>
+    </tbody>
+  </table>
+  </div>
   {% else %}<p class="muted">No site blocks parsed from the Caddyfile yet.</p>{% endif %}
   <div id="dns-result" class="result"></div>
 </section>

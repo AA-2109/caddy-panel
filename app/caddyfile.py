@@ -17,7 +17,22 @@ _MAX_DEPTH = 12
 
 
 class ParseError(ValueError):
-    """Raised for structurally invalid Caddyfile text."""
+    """Structurally invalid Caddyfile text, with source location.
+
+    ``line``/``column`` are 1-based where known, so the UI can point
+    at the offending line instead of just declaring the error.
+    """
+
+    def __init__(self, message, line=None, column=None):
+        self.message = message
+        self.line = line
+        self.column = column
+        location = f"line {line}: " if line else ""
+        super().__init__(location + message)
+
+    def to_dict(self):
+        return {"line": self.line, "column": self.column,
+                "message": self.message}
 
 
 @dataclass
@@ -49,6 +64,7 @@ class Node:
             "comment": self.comment,
             "block": self.block,
             "opaque": self.opaque,
+            "line": self.line_no,
             "text": self.raw.rstrip("\n") if self.kind == "trivia" else "",
             "children": [child.to_dict() for child in self.children],
         }
@@ -123,6 +139,8 @@ class _Parser:
         self.lines = text.splitlines(True)
         self.pos = 0
         self.counter = 0
+        self._closing_line = None
+        self._closing_column = None
 
     def _id(self):
         self.counter += 1
@@ -131,7 +149,10 @@ class _Parser:
     def parse(self):
         children, closed = self._parse_children(depth=0, top=True)
         if closed:
-            raise ParseError("unmatched closing brace '}'")
+            raise ParseError(
+                "unmatched closing brace '}'",
+                line=self._closing_line,
+                column=self._closing_column)
         doc = Node(id="root", kind="document", children=children,
                    raw=self.text, depth=-1)
         return Document(doc, self.text)
@@ -151,6 +172,8 @@ class _Parser:
                 continue
             if stripped == "}":
                 if top:
+                    self._closing_line = line_no
+                    self._closing_column = code.index("}") + 1
                     return nodes, True
                 self.pos += 1
                 return nodes, True
@@ -197,7 +220,9 @@ class _Parser:
                 children, closed = self._parse_children(depth + 1)
                 if not closed:
                     raise ParseError(
-                        f"unclosed block opened at line {line_no}")
+                        "unclosed block (missing closing '}')",
+                        line=line_no,
+                        column=code.rfind("{") + 1 or None)
                 # Reconstruct exact raw: header line + children raw +
                 # closing brace line.  Children raw concatenates to
                 # the original interior; the closing line is the one
@@ -272,8 +297,8 @@ class Document:
             })
         return result
 
-    def validate(self):
-        """Structural validation used when no caddy binary exists."""
+    def validate_errors(self):
+        """Structural validation as [{line, column, message}]."""
         errors = []
         globals_seen = 0
         for index, child in enumerate(self.root.children):
@@ -282,21 +307,33 @@ class Document:
                 if index != 0 and any(
                         c.kind != "trivia"
                         for c in self.root.children[:index]):
-                    errors.append(
-                        "global options block must be the first block")
+                    errors.append({
+                        "line": child.line_no, "column": None,
+                        "message": "global options block must be "
+                                   "the first block"})
             if child.kind == "site" and not child.header.strip():
-                errors.append(f"site block at line {child.line_no} "
-                              "has no address")
+                errors.append({
+                    "line": child.line_no, "column": None,
+                    "message": "site block has no address"})
         if globals_seen > 1:
-            errors.append("only one global options block is allowed")
+            second = [c for c in self.root.children
+                      if c.kind == "global"][1]
+            errors.append({
+                "line": second.line_no, "column": None,
+                "message": "only one global options block is allowed"})
         for node in self.root.walk():
             if node.kind in ("directive", "matcher") and node.name and \
                     not _NAME_RE.match(node.name):
-                errors.append(
-                    f"invalid directive name {node.name!r} "
-                    f"at line {node.line_no}")
+                errors.append({
+                    "line": node.line_no, "column": None,
+                    "message": f"invalid directive name {node.name!r}"})
         return errors
 
+    def validate(self):
+        """Structural validation used when no caddy binary exists."""
+        return [
+            (f"line {e['line']}: " if e["line"] else "") + e["message"]
+            for e in self.validate_errors()]
 
 def parse(text):
     if not isinstance(text, str):

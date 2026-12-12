@@ -355,7 +355,9 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
                          f"backup={name} ip={request.remote_addr}")
         flash(result.message, "success")
         for warning in result.warnings:
-            flash(warning, "warning")
+            flash(warning["message"]
+                  if isinstance(warning, dict) else warning,
+                  "warning")
         return redirect(url_for("dashboard"))
 
     @app.route("/pihole")
@@ -363,10 +365,24 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
     def pihole_page():
         text, _exists = service.read_current()
         try:
-            hostnames = extract_hostnames(
-                [site["header"] for site in parse(text).sites()])
+            sites = parse(text).sites()
         except ParseError:
-            hostnames = []
+            sites = []
+        hostnames = extract_hostnames(
+            [site["header"] for site in sites])
+        # Per-hostname site info so each host card can show what it
+        # proxies to, not just its DNS status.
+        site_info = {}
+        for site in sites:
+            for hostname in extract_hostnames([site["header"]]):
+                info_for_host = site_info.setdefault(
+                    hostname, {"upstreams": [], "directives": []})
+                for upstream in site["upstreams"]:
+                    if upstream not in info_for_host["upstreams"]:
+                        info_for_host["upstreams"].append(upstream)
+                for directive in site["directives"]:
+                    if directive not in info_for_host["directives"]:
+                        info_for_host["directives"].append(directive)
         statuses, info = dns_statuses(hostnames)
         records = []
         pihole, values = make_pihole()
@@ -383,10 +399,19 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         info["configured"] = bool(values["url"])
         info["url"] = values["url"]
         info["record_ip"] = values["record_ip"]
+        host_statuses = []
+        for hostname in hostnames:
+            if hostname not in statuses:
+                continue
+            item = dict(statuses[hostname])
+            item.update(site_info.get(
+                hostname, {"upstreams": [], "directives": []}))
+            host_statuses.append(item)
         return render_template(
             "pihole.html", pihole=info, records=records,
-            host_statuses=[statuses[h] for h in hostnames
-                           if h in statuses])
+            homelab=homelab_settings(),
+            caddy_hostnames=set(hostnames),
+            host_statuses=host_statuses)
 
     @app.route("/settings")
     @login_required
@@ -570,6 +595,17 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             as_attachment=True, download_name=filename)
 
     # --- JSON API -------------------------------------------------------------
+    def _error_response(exc):
+        # Structured locations let the editors highlight the exact
+        # line(s) instead of just declaring the error.
+        errors = getattr(exc, "errors", None)
+        if not errors and isinstance(exc, ParseError):
+            errors = [exc.to_dict()]
+        return jsonify(ok=False, error=str(exc),
+                       errors=errors or [],
+                       warnings=getattr(exc, "warnings", [])
+                       or []), 400
+
     def _candidate_from_payload(payload):
         if isinstance(payload.get("text"), str):
             return payload["text"]
@@ -586,18 +622,22 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             candidate = _candidate_from_payload(payload)
             adapted = client.adapt(candidate)
         except (SaveError, ParseError, ValidationError) as exc:
-            return jsonify(ok=False, error=str(exc)), 400
+            return _error_response(exc)
+        count = len(adapted.warnings)
         return jsonify(
             ok=True,
-            message=f"Configuration is valid "
-                    f"({adapted.method} validation).",
+            message="Configuration is valid"
+                    + (f" with {count} warning"
+                       f"{'s' if count != 1 else ''}"
+                       if count else "")
+                    + f" ({adapted.method} validation).",
             warnings=adapted.warnings)
 
     def _save_endpoint(payload):
         try:
             candidate = _candidate_from_payload(payload)
         except (SaveError, ParseError) as exc:
-            return jsonify(ok=False, error=str(exc)), 400
+            return _error_response(exc)
         old_text, _exists = service.read_current()
         try:
             result = service.save(candidate)
@@ -605,7 +645,7 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             backup_mod.audit(
                 cfg.audit_log, "config-save-failed",
                 f"ip={request.remote_addr}")
-            return jsonify(ok=False, error=str(exc)), 400
+            return _error_response(exc)
         backup_mod.audit(
             cfg.audit_log, "config-save",
             f"reloaded={result.reloaded} backup={result.backup_name} "

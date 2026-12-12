@@ -69,7 +69,8 @@ function wireCatalogSearch(input, container) {
 function formatSaveResult(data) {
   const lines = [];
   if (data.caddy) lines.push("Caddy: " + data.caddy.message);
-  (data.warnings || []).forEach((w) => lines.push("Warning: " + w));
+  (data.warnings || []).forEach((w) =>
+    lines.push("Warning: " + warningText(w)));
   if (data.dns) {
     if (data.dns.message) lines.push("Pi-hole: " + data.dns.message);
     (data.dns.results || []).forEach((r) =>

@@ -20,7 +20,8 @@
 - **Component** (`tests/component/`) — Flask test client wired to
   a stub Caddy admin API and stub Pi-hole (same HTTP stub server):
   login + lockout, CSRF, auth on all routes, dashboard DNS status,
-  structured/raw save, validation failure, reload-rejection
+  structured/raw save, validation failure + lint warnings
+  (detached port / invalid IPv4 warn but save), reload-rejection
   rollback, history restore, Pi-hole-down-doesn't-block-Caddy-save,
   settings save/test-connection, manual DNS records, both backup
   downloads (archive extracted and verified), Teleporter-down

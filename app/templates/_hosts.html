@@ -1,0 +1,78 @@
+{# Shared host-list rendering for the dashboard Sites table and the
+   Pi-hole "Caddy hosts" table: prominent short name, muted suffix,
+   upstream column, DNS status pill in its own aligned column. #}
+
+{% macro host_name(hostname, domain="") %}
+  {%- if domain and hostname.endswith("." + domain) -%}
+    <span class="host-name" title="{{ hostname }}"><strong>{{ hostname[:-(domain|length + 1)] }}</strong><span class="host-suffix">.{{ domain }}</span></span>
+  {%- elif "." in hostname and not hostname[0].isdigit() -%}
+    {%- set parts = hostname.split(".", 1) -%}
+    <span class="host-name" title="{{ hostname }}"><strong>{{ parts[0] }}</strong><span class="host-suffix">.{{ parts[1] }}</span></span>
+  {%- else -%}
+    <span class="host-name" title="{{ hostname }}"><strong>{{ hostname }}</strong></span>
+  {%- endif -%}
+{% endmacro %}
+
+{% macro dns_badge(item) %}
+  {%- if item.status == "present" %}<span class="badge ok">DNS present</span>
+  {%- elif item.status == "missing" %}<span class="badge warn">DNS missing</span>
+  {%- elif item.status == "elsewhere" %}<span class="badge warn">points elsewhere</span>
+  {%- elif item.status == "not configured" %}<span class="badge">Pi-hole not configured</span>
+  {%- else %}<span class="badge">DNS unknown</span>{% endif -%}
+{% endmacro %}
+
+{% macro dns_detail(item, record_ip) %}
+  {%- if item.status == "present" %}
+    Pi-hole record <span class="arrow">→</span> <span class="mono">{{ item.current or record_ip }}</span>
+  {%- elif item.status == "missing" %}
+    No Pi-hole record{% if record_ip %} · Add creates <span class="mono">{{ item.hostname }} → {{ record_ip }}</span>{% endif %}
+  {%- elif item.status == "elsewhere" %}
+    Pi-hole record <span class="arrow">→</span> <span class="mono">{{ item.current }}</span>{% if record_ip %} · expected <span class="mono">{{ record_ip }}</span>{% endif %}
+  {%- elif item.status == "not configured" %}
+    Configure Pi-hole in Settings to manage this record
+  {%- else %}
+    Could not read Pi-hole records
+  {%- endif -%}
+{% endmacro %}
+
+{# DNS column cell: status pill first (aligned across rows), record
+   detail as a small muted line under it. #}
+{% macro dns_cell(item, record_ip) %}
+  {{ dns_badge(item) }}
+  <div class="dns-detail">{{ dns_detail(item, record_ip) }}</div>
+{% endmacro %}
+
+{% macro host_actions(item, editor_url) %}
+  <span class="row-actions">
+    {% if item.status in ("missing", "elsewhere") %}
+    <button class="small dns-fix" data-hostname="{{ item.hostname }}">{{ "Add DNS record" if item.status == "missing" else "Fix DNS record" }}</button>
+    {% endif %}
+    <a class="btn small secondary" href="https://{{ item.hostname }}" target="_blank" rel="noopener">Open ↗</a>
+    <a class="btn small ghost" href="{{ editor_url }}">Edit site</a>
+    <button class="small ghost" type="button" data-copy="{{ item.hostname }}" title="Copy {{ item.hostname }}">Copy</button>
+  </span>
+{% endmacro %}
+
+{% macro host_row(item, domain, record_ip, editor_url) %}
+<tr class="status-{{ item.status|replace(" ", "-") }}">
+  <td class="host-cell">{{ host_name(item.hostname, domain) }}</td>
+  <td class="mono-cell">
+    {%- if item.upstreams %}<span class="mono">{{ item.upstreams|join(", ") }}</span>
+    {%- elif item.directives %}<span class="mono muted">{{ item.directives|reject("equalto", "root")|join(", ") }}</span>
+    {%- else %}<span class="faint">—</span>{% endif -%}
+  </td>
+  <td class="dns-cell">{{ dns_cell(item, record_ip) }}</td>
+  <td class="actions-cell">{{ host_actions(item, editor_url) }}</td>
+</tr>
+{% endmacro %}
+
+{% macro host_summary(items) %}
+  {%- set present = items|selectattr("status", "equalto", "present")|list|length -%}
+  {%- set missing = items|selectattr("status", "equalto", "missing")|list|length -%}
+  {%- set elsewhere = items|selectattr("status", "equalto", "elsewhere")|list|length -%}
+  <span class="host-summary">{{ items|length }} host{{ "s" if items|length != 1 }}
+    {%- if present %} · <span class="summary-ok">{{ present }} in Pi-hole</span>{% endif %}
+    {%- if missing %} · <span class="summary-warn">{{ missing }} missing</span>{% endif %}
+    {%- if elsewhere %} · <span class="summary-warn">{{ elsewhere }} pointing elsewhere</span>{% endif %}
+  </span>
+{% endmacro %}

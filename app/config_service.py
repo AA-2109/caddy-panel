@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from caddy_client import (AdaptUnavailable, AdminUnreachable, CaddyError,
-                          ReloadRejected, ValidationError)
+                          ReloadRejected, ValidationError,
+                          parse_adapt_errors)
 
 _BACKUP_RE = re.compile(
     r"^Caddyfile\.(\d{8}T\d{6}(?:\.\d+)?Z)(?:\.(\d+))?\.bak$")
@@ -21,6 +22,12 @@ _BACKUP_RE = re.compile(
 
 class SaveError(CaddyError):
     pass
+
+
+def _warning(message):
+    """Structured warning without a source location."""
+    return {"line": None, "column": None, "message": message,
+            "fix": None}
 
 
 def parse_backup_timestamp(timestamp):
@@ -247,20 +254,20 @@ class ConfigService:
         except AdminUnreachable as api_error:
             try:
                 self.client.reload_file(self.caddyfile_path)
-                return True, [
+                return True, [_warning(
                     f"admin API unreachable ({api_error}); "
-                    "reloaded via `caddy reload` instead"]
+                    "reloaded via `caddy reload` instead")]
             except AdaptUnavailable:
-                return False, [
+                return False, [_warning(
                     "saved, but NOT reloaded: admin API unreachable "
                     "and no caddy binary available for `caddy "
                     "reload`. Caddy will pick the file up on its "
-                    "next restart/reload."]
+                    "next restart/reload.")]
             except AdminUnreachable:
-                return False, [
+                return False, [_warning(
                     "saved, but NOT reloaded: Caddy does not appear "
                     "to be running (admin API unreachable). Caddy "
-                    "will pick the file up when it next starts."]
+                    "will pick the file up when it next starts.")]
 
     def save(self, candidate, source="editor"):
         with self._lock:
@@ -281,7 +288,9 @@ class ConfigService:
         try:
             adapted = self.client.adapt(candidate)
         except ValidationError as exc:
-            raise SaveError(f"validation failed: {exc}") from exc
+            raise SaveError(f"validation failed: {exc}",
+                            errors=exc.errors,
+                            warnings=exc.warnings) from exc
         if exists and candidate == current:
             return SaveResult(
                 ok=True, message="No changes to save.",
@@ -296,7 +305,10 @@ class ConfigService:
             rollback_note = self._rollback(current, exists)
             raise SaveError(
                 f"Caddy rejected the new configuration: {exc}. "
-                f"{rollback_note}") from exc
+                f"{rollback_note}",
+                errors=exc.errors or parse_adapt_errors(str(exc)),
+                warnings=list(adapted.warnings),
+            ) from exc
         self._prune_backups()
         message = ("Configuration saved and reloaded."
                    if reloaded else
