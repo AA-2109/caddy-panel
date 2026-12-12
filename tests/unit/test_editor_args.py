@@ -3,7 +3,7 @@
 The editor maps a directive's raw args onto catalog argument specs in
 JavaScript (app/static/catalog.js: mapArgsToSpecs). The bug: an
 optional leading "matcher?" spec swallowed the first real argument, so
-``reverse_proxy 192.168.100.52:32400`` showed the upstream in the
+``reverse_proxy 192.168.1.52:32400`` showed the upstream in the
 matcher field with upstreams empty. These tests run the real JS
 against the real catalog specs via node.
 """
@@ -48,9 +48,9 @@ def map_args(scope, name, args):
 
 def test_reverse_proxy_bare_upstream_is_not_a_matcher():
     values, extra = map_args("site", "reverse_proxy",
-                             ["192.168.100.52:32400"])
+                             ["192.168.1.52:32400"])
     assert values["matcher"] == ""
-    assert values["upstreams"] == "192.168.100.52:32400"
+    assert values["upstreams"] == "192.168.1.52:32400"
     assert extra == ""
 
 

@@ -49,7 +49,7 @@ def test_new_site_full_hostname_saved_and_dns_record(authed):
         "block": True, "opaque": False, "text": "",
         "children": [{
             "id": "new-2", "kind": "directive", "name": "reverse_proxy",
-            "header": "", "args": ["192.168.100.52:32400"],
+            "header": "", "args": ["192.168.1.52:32400"],
             "comment": "", "block": False, "opaque": False,
             "text": "", "children": [],
         }],
@@ -62,7 +62,7 @@ def test_new_site_full_hostname_saved_and_dns_record(authed):
     assert response.status_code == 200, response.get_json()
     text = authed["caddyfile"].read_text()
     assert "plex.home.arpa" in text
-    assert "192.168.100.52:32400" in text
+    assert "192.168.1.52:32400" in text
     # Pi-hole record uses the full hostname.
     assert any("plex.home.arpa" in record
                for record in authed["state"].pihole_records)

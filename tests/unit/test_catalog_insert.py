@@ -74,7 +74,7 @@ def plan(model_children, scope, name):
 MINIFLUX = lambda children=None: site(  # noqa: E731
     "s1", "miniflux.home.arpa", children)
 PROXY = lambda id="p1", children=None: directive(  # noqa: E731
-    id, "reverse_proxy", ["192.168.100.84:8080"], children)
+    id, "reverse_proxy", ["192.168.1.84:8080"], children)
 
 
 # --- the reported bug: subdirective click -------------------------------

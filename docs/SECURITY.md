@@ -126,3 +126,14 @@ panel password.
 - Malicious Caddyfile content you paste yourself — validation
   checks syntax, not intent. A config can still proxy to internal
   services or serve files; review what you save.
+
+## Reporting a vulnerability
+
+Please report security issues privately through GitHub's private
+vulnerability reporting for this repository (**Security** tab →
+**Report a vulnerability**), not in a public issue. Include the
+panel version (footer or `VERSION`), install method, affected
+page/endpoint, reproduction steps, and impact; redact passwords,
+tokens, private keys, and backup archives. This is a homelab
+project maintained without a support SLA, but security reports
+will be reviewed as promptly as possible and credited if you wish.

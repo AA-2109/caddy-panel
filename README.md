@@ -13,6 +13,12 @@ hostnames (so `app.home.lan` resolves on your LAN), and download
 **backups**: a Caddy configuration archive and Pi-hole's Teleporter
 export, as two separate files.
 
+Current version: **1.0.0** (see [`VERSION`](VERSION); the running
+version is also shown in the panel footer). This is a homelab
+tool: issues and pull requests are welcome, but there is no
+support SLA. Caddy Panel is an independent project and is not
+affiliated with or endorsed by the Caddy or Pi-hole projects.
+
 ## Screenshots
 
 **Dashboard** — Caddy status, sites with upstreams and per-host
@@ -113,14 +119,17 @@ panel's own site in the Caddyfile automatically.
 
 ## Install in an LXC container
 
-You need a Debian/Ubuntu container with systemd. Caddy should
-already run in it (Caddyfile at `/etc/caddy/Caddyfile`, admin API on
-the default `http://127.0.0.1:2019`); if it doesn't, pass
-`--with-caddy` and the installer adds Caddy from its official apt
-repository.
+You need a Debian/Ubuntu container with systemd and `git` (install
+it with `apt-get update && apt-get install -y git` if needed).
+Caddy should already run in it (Caddyfile at
+`/etc/caddy/Caddyfile`, admin API on the default
+`http://127.0.0.1:2019`); if it doesn't, pass `--with-caddy` and
+the installer adds Caddy from its official apt repository.
 
 ```bash
-# inside the container, as root, from the project directory:
+# inside the container, as root:
+git clone https://github.com/AA-2109/caddy-panel.git
+cd caddy-panel
 bash lxc/install.sh              # Caddy already installed
 bash lxc/install.sh --with-caddy # also install Caddy
 ```
@@ -137,9 +146,39 @@ Open `https://<container-ip>:8443`, accept the self-signed
 certificate warning (verify the SHA-256 fingerprint shown on the
 dashboard after login, and printed in the service log), and log in.
 
-Uninstall with `bash lxc/uninstall.sh` (keeps config/state/backups)
-or `bash lxc/uninstall.sh --purge`. Caddy and the Caddyfile are
-never touched.
+### Updating
+
+```bash
+cd caddy-panel
+git pull
+bash lxc/install.sh
+```
+
+The installer is idempotent: updating preserves the env file and
+secrets, panel settings and changed password, state, backups,
+certificates, and your Caddyfile. Check the version in the panel
+footer after updating and include it in bug reports.
+
+### Uninstalling
+
+`bash lxc/uninstall.sh` removes the app and systemd unit but keeps
+config, state, backups, certificates, the `caddypanel` user, and
+the Caddyfile permissions, so reinstalling picks up where you left
+off.
+
+`bash lxc/uninstall.sh --purge` also deletes config/state/backups
+and uses the installer's recorded pre-install marker
+(`/etc/caddy-panel/installer-state`, written on first install) to
+restore the original Caddyfile and Caddy-directory owner, group,
+and mode; remove `caddypanel` from the `caddy` group if the
+installer added it; and delete the `caddypanel` user/group only if
+the installer created them. If the installer created the
+Caddyfile or its directory, their contents are kept and ownership
+is returned to root (group `caddy` for the file when present).
+Older installs without a marker are not guessed at: purge deletes
+panel config/state/backups but leaves the user/group membership
+and Caddyfile/directory metadata unchanged and says so. The Caddy
+service and Caddyfile contents are never touched.
 
 ### Permission model
 
@@ -293,7 +332,7 @@ installed via `lxc/install.sh`):
 | `ADMIN_PASSWORD` | — (required) | Panel admin password, ≥12 chars |
 | `SECRET_KEY` | — (required) | Session/CSRF secret, ≥16 chars |
 | `HOST_IP` | detected | Container IP; TLS SAN + default DNS record IP |
-| `CONTAINER_PORT` | `8443` | HTTPS port the panel listens on |
+| `CONTAINER_PORT` / `APP_PORT` | `8443` | HTTPS port the panel listens on (`APP_PORT` wins if both are set) |
 | `CADDYFILE_PATH` | `/etc/caddy/Caddyfile` | Caddyfile to manage |
 | `CADDY_ADMIN_URL` | `http://127.0.0.1:2019` | Caddy admin API (keep localhost!) |
 | `CADDY_BIN` | `caddy` | Caddy binary for adapt/reload fallback |
@@ -342,8 +381,12 @@ See [tests/README.md](tests/README.md).
 - The structured editor preserves unknown directives/comments
   verbatim, but a bare site address without braces (single-site
   Caddyfile shorthand) is shown as a directive, not a site block.
-- Pi-hole integration is tested against faithful API stubs, not yet
-  against a live Pi-hole — verify with Test connection on yours.
+- Pi-hole v6 integration was verified against a live Pi-hole on
+  2026-12-12 (connection, record status, add/remove) and is also
+  covered by API-stub tests. Pi-hole v5 support is best-effort via
+  the legacy API-token endpoints — especially Teleporter export,
+  which historically expects a web session — so verify v5 with
+  **Test connection** on your instance.
 - The panel's own TLS certificate is self-signed; put the panel
   behind your Caddy with a real hostname if you want a trusted cert
   (and keep the panel port firewalled to your LAN either way).

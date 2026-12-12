@@ -1,4 +1,4 @@
-# Tests — 291 tests (220 unit / 70 component / 1 e2e)
+# Tests — 296 tests (224 unit / 71 component / 1 e2e)
 
 ```bash
 .venv/bin/pip install pytest pytest-cov
@@ -38,6 +38,8 @@ reinstall → uninstall keep/purge); live systemd start is not
 testable in that environment, so the unit is checked with
 `systemd-analyze verify` and ShellCheck instead.
 
-No real Pi-hole was available: Pi-hole behavior is mocked from the
-documented v6/v5 APIs. Live Pi-hole verification is pending the
-user's instance (Settings → Test connection).
+Pi-hole behavior is mocked from the documented v6/v5 APIs in the
+automated suite. The v6 integration was additionally verified
+against a live Pi-hole on 2026-12-12; v5 remains best-effort.
+GitHub Actions runs this suite and ShellCheck on pushes and pull
+requests (`.github/workflows/tests.yml`).

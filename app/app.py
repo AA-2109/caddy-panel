@@ -15,6 +15,7 @@ import routes
 from caddy_client import CaddyClient
 from config_service import ConfigService
 from settings import AppConfig, resolve_backup_keep
+from version import __version__
 from state import StateStore
 
 
@@ -54,6 +55,7 @@ def create_app(overrides=None):
             store.get_setting("backup_keep", None), cfg.backup_keep))
 
     app.context_processor(auth.inject_csrf_token)
+    app.context_processor(lambda: {"panel_version": __version__})
     app.before_request(auth.check_csrf)
     app.after_request(auth.security_headers)
     routes.register(app, cfg, store, bcrypt, password_hash,

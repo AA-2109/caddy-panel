@@ -52,7 +52,7 @@ def test_normalize_hostname():
     ("sub.example.com", "sub.example.com"),
     ("localhost", "localhost"),
     ("localhost:8080", "localhost:8080"),
-    ("192.168.100.52", "192.168.100.52"),
+    ("192.168.1.52", "192.168.1.52"),
     ("plex:8443", "plex.home.arpa:8443"),
     ("https://plex", "https://plex.home.arpa"),
     ("plex, app:8443", "plex.home.arpa, app.home.arpa:8443"),
@@ -77,10 +77,10 @@ def test_panel_fqdn():
 
 
 def test_desired_sans_full():
-    sans = homelab.desired_sans("192.168.100.10", "caddy-panel",
+    sans = homelab.desired_sans("192.168.1.10", "caddy-panel",
                                 "home.arpa")
     assert sans == ["DNS:localhost", "DNS:caddy-panel.home.arpa",
-                    "DNS:caddy-panel", "IP:192.168.100.10"]
+                    "DNS:caddy-panel", "IP:192.168.1.10"]
 
 
 def test_desired_sans_no_domain_no_ip():
@@ -99,31 +99,31 @@ def test_regenerate_and_divergence(tmp_path):
     cert = tmp_path / "cert.pem"
     key = tmp_path / "key.pem"
     sans, backups = homelab.regenerate_cert(
-        str(cert), str(key), "192.168.100.10", "caddy-panel",
+        str(cert), str(key), "192.168.1.10", "caddy-panel",
         "home.arpa")
     assert "DNS:caddy-panel.home.arpa" in sans
     assert backups == []  # nothing existed before
     info = homelab.cert_info(str(cert))
     assert "DNS:caddy-panel.home.arpa" in info["sans"]
-    assert "IP:192.168.100.10" in info["sans"]
+    assert "IP:192.168.1.10" in info["sans"]
     assert info["expiry"]
     assert not homelab.cert_diverges(
-        str(cert), "192.168.100.10", "caddy-panel", "home.arpa")
+        str(cert), "192.168.1.10", "caddy-panel", "home.arpa")
     # Changing the domain diverges; old cert kept as .bak on regen.
     assert homelab.cert_diverges(
-        str(cert), "192.168.100.10", "caddy-panel", "lan")
+        str(cert), "192.168.1.10", "caddy-panel", "lan")
     _sans, backups = homelab.regenerate_cert(
-        str(cert), str(key), "192.168.100.10", "caddy-panel", "lan")
+        str(cert), str(key), "192.168.1.10", "caddy-panel", "lan")
     assert len(backups) == 2
     assert all(os.path.exists(b) for b in backups)
     assert not homelab.cert_diverges(
-        str(cert), "192.168.100.10", "caddy-panel", "lan")
+        str(cert), "192.168.1.10", "caddy-panel", "lan")
     assert oct(os.stat(key).st_mode)[-3:] == "600"
 
 
 def test_missing_cert_does_not_diverge(tmp_path):
     assert not homelab.cert_diverges(
-        str(tmp_path / "nope.pem"), "192.168.100.10",
+        str(tmp_path / "nope.pem"), "192.168.1.10",
         "caddy-panel", "home.arpa")
 
 

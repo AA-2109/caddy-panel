@@ -33,6 +33,7 @@ APP_HOME=/opt/caddy-panel
 STATE_DIR=/var/lib/caddy-panel
 ENV_DIR=/etc/caddy-panel
 ENV_FILE="$ENV_DIR/caddy-panel.env"
+INSTALLER_STATE="$ENV_DIR/installer-state"
 CADDYFILE="${CADDYFILE_PATH:-/etc/caddy/Caddyfile}"
 PORT="${CONTAINER_PORT:-8443}"
 # Initial password file lives in the state dir (service-user-owned)
@@ -80,16 +81,77 @@ if [[ $WITH_CADDY -eq 1 ]]; then
 fi
 
 echo "==> Creating service user and directories"
+# Record the pre-install state once, before changing the service
+# user or Caddyfile permissions. uninstall.sh --purge uses this
+# marker to revert only what this installer actually changed; it
+# is deliberately not refreshed on upgrades (the original values
+# would already have been replaced by then).
+CADDY_DIR="$(dirname "$CADDYFILE")"
+if [[ ! -f "$INSTALLER_STATE" ]]; then
+    USER_EXISTED=0
+    GROUP_EXISTED=0
+    CADDY_GROUP_MEMBER_BEFORE=0
+    CADDY_DIR_EXISTED=0
+    CADDY_DIR_OWNER=""
+    CADDY_DIR_GROUP=""
+    CADDY_DIR_MODE=""
+    CADDYFILE_EXISTED=0
+    CADDYFILE_OWNER=""
+    CADDYFILE_GROUP=""
+    CADDYFILE_MODE=""
+    if id caddypanel >/dev/null 2>&1; then
+        USER_EXISTED=1
+        case " $(id -nG caddypanel 2>/dev/null || true) " in
+            *" caddy "*) CADDY_GROUP_MEMBER_BEFORE=1 ;;
+        esac
+    fi
+    if getent group caddypanel >/dev/null; then
+        GROUP_EXISTED=1
+    fi
+    if [[ -d "$CADDY_DIR" ]]; then
+        CADDY_DIR_EXISTED=1
+        CADDY_DIR_OWNER="$(stat -c %U "$CADDY_DIR")"
+        CADDY_DIR_GROUP="$(stat -c %G "$CADDY_DIR")"
+        CADDY_DIR_MODE="$(stat -c %a "$CADDY_DIR")"
+    fi
+    if [[ -f "$CADDYFILE" ]]; then
+        CADDYFILE_EXISTED=1
+        CADDYFILE_OWNER="$(stat -c %U "$CADDYFILE")"
+        CADDYFILE_GROUP="$(stat -c %G "$CADDYFILE")"
+        CADDYFILE_MODE="$(stat -c %a "$CADDYFILE")"
+    fi
+fi
 if ! id caddypanel >/dev/null 2>&1; then
     useradd --system --home-dir "$STATE_DIR" \
         --shell /usr/sbin/nologin caddypanel
 fi
 mkdir -p "$APP_HOME/app" "$STATE_DIR/backups" "$STATE_DIR/certs" \
-    "$ENV_DIR" "$(dirname "$CADDYFILE")"
+    "$ENV_DIR" "$CADDY_DIR"
+if [[ ! -f "$INSTALLER_STATE" ]]; then
+    umask 077
+    {
+        printf 'caddyfile_path=%s\n' "$CADDYFILE"
+        printf 'user_existed=%s\n' "$USER_EXISTED"
+        printf 'group_existed=%s\n' "$GROUP_EXISTED"
+        printf 'caddy_group_member_before=%s\n' \
+            "$CADDY_GROUP_MEMBER_BEFORE"
+        printf 'caddy_dir_existed=%s\n' "$CADDY_DIR_EXISTED"
+        printf 'caddy_dir_owner=%s\n' "$CADDY_DIR_OWNER"
+        printf 'caddy_dir_group=%s\n' "$CADDY_DIR_GROUP"
+        printf 'caddy_dir_mode=%s\n' "$CADDY_DIR_MODE"
+        printf 'caddyfile_existed=%s\n' "$CADDYFILE_EXISTED"
+        printf 'caddyfile_owner=%s\n' "$CADDYFILE_OWNER"
+        printf 'caddyfile_group=%s\n' "$CADDYFILE_GROUP"
+        printf 'caddyfile_mode=%s\n' "$CADDYFILE_MODE"
+    } > "$INSTALLER_STATE"
+    chown root:root "$INSTALLER_STATE" || true
+    chmod 600 "$INSTALLER_STATE"
+fi
 
 echo "==> Copying application"
 cp -a "$SOURCE_DIR/app/." "$APP_HOME/app/"
 cp -a "$SOURCE_DIR/requirements.txt" "$APP_HOME/requirements.txt"
+cp -a "$SOURCE_DIR/VERSION" "$APP_HOME/VERSION"
 find "$APP_HOME/app" -name '__pycache__' -type d -prune -exec rm -rf {} +
 
 echo "==> Python virtualenv"
@@ -114,8 +176,8 @@ if [[ ! -f "$CADDYFILE" ]]; then
 }
 EOF
 fi
-chgrp caddypanel "$(dirname "$CADDYFILE")" || true
-chmod 2775 "$(dirname "$CADDYFILE")" || true
+chgrp caddypanel "$CADDY_DIR" || true
+chmod 2775 "$CADDY_DIR" || true
 chown caddypanel "$CADDYFILE" || true
 if getent group caddy >/dev/null; then
     chgrp caddy "$CADDYFILE" || true

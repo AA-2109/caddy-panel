@@ -161,7 +161,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } else {
       // Optional leading matcher/name specs only consume an argument
       // when it actually is one (see mapArgsToSpecs in catalog.js):
-      // `reverse_proxy 192.168.100.52:32400` is an upstream, not a
+      // `reverse_proxy 192.168.1.52:32400` is an upstream, not a
       // matcher.
       const {values, extra} = mapArgsToSpecs(specs, node.args || []);
       const rebuild = () => {

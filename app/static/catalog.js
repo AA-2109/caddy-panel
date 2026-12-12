@@ -116,7 +116,7 @@ function formatSaveResult(data) {
 // A directive's first argument is only a matcher when it actually looks
 // like one in Caddyfile syntax: a named matcher (@name), a path matcher
 // (/api/*), or * for "all requests". Anything else (an upstream like
-// 192.168.100.52:32400, a format like gzip, a header field, ...) belongs
+// 192.168.1.52:32400, a format like gzip, a header field, ...) belongs
 // to the following argument spec, even when the catalog lists an
 // optional "matcher?" spec first.
 function isMatcherToken(token) {

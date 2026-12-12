@@ -66,3 +66,49 @@ def test_delete_initial_password_files_helper(tmp_path):
     deleted, may_remain = auth.delete_initial_password_files(
         str(state_db), legacy_path=str(legacy))
     assert deleted == [] and may_remain is False
+
+
+def test_installer_records_preinstall_marker_once():
+    text = _text()
+    assert 'INSTALLER_STATE="$ENV_DIR/installer-state"' in text
+    assert 'if [[ ! -f "$INSTALLER_STATE" ]]; then' in text
+    # Original metadata is captured before permissions are changed.
+    assert text.index("CADDYFILE_OWNER=") < text.index(
+        'chgrp caddypanel "$CADDY_DIR"')
+    assert "caddy_group_member_before=" in text
+    assert "caddy_dir_mode=" in text
+    assert "caddyfile_mode=" in text
+
+
+def test_uninstall_purge_reverts_only_marker_recorded_changes():
+    text = (REPO_ROOT / "lxc" / "uninstall.sh").read_text(
+        encoding="utf-8")
+    assert "INSTALLER_STATE=/etc/caddy-panel/installer-state" in text
+    # Marker is parsed, never sourced as shell code.
+    assert 'done < "$INSTALLER_STATE"' in text
+    assert 'source "$INSTALLER_STATE"' not in text
+    assert '[[ "$USER_EXISTED" == "0" ]]' in text
+    assert '[[ "$GROUP_EXISTED" == "0" ]]' in text
+    assert '[[ "$CADDY_GROUP_MEMBER_BEFORE" == "0" ]]' in text
+    assert "No installer marker was found" in text
+    assert "Caddyfile contents were not touched" in text
+
+
+def test_version_file_matches_app_version():
+    import version
+
+    assert (REPO_ROOT / "VERSION").read_text(
+        encoding="utf-8").strip() == version.__version__ == "1.0.0"
+    assert 'cp -a "$SOURCE_DIR/VERSION" "$APP_HOME/VERSION"' in _text()
+
+
+def test_ci_and_dependabot_configuration_present():
+    workflow = (REPO_ROOT / ".github" / "workflows" /
+                "tests.yml").read_text(encoding="utf-8")
+    assert "python -m pytest" in workflow
+    assert "shellcheck lxc/install.sh lxc/uninstall.sh" in workflow
+    dependabot = (REPO_ROOT / ".github" /
+                  "dependabot.yml").read_text(encoding="utf-8")
+    assert "package-ecosystem: pip" in dependabot
+    assert "package-ecosystem: github-actions" in dependabot
+    assert dependabot.count("interval: weekly") == 2

@@ -22,6 +22,7 @@ its admin API. It runs in the same LXC container as Caddy.
 | `backup.py` | Caddy archive building, Teleporter filename, audit log |
 | `homelab.py` | Homelab domain suffix rules, panel FQDN, cert SANs/divergence/regeneration |
 | `panel_site.py` | Managed panel site in the Caddyfile: render/plan upsert (create/update/unchanged/conflict/left-alone) + Settings status; routes run it through the safe save pipeline, then Pi-hole decoupled |
+| `version.py` | Panel version (`__version__`, synced with repo `VERSION`, shown in footer) |
 | `starting_script.sh` | Generates panel TLS cert if missing; single source of gunicorn flags |
 
 ## Parser and round-trip safety
@@ -108,3 +109,11 @@ mode 0600. Downloads are POST+CSRF and audit-logged.
 (`ProtectSystem=strict`, `ReadWritePaths=/etc/caddy
 /var/lib/caddy-panel`). Caddy itself is installed only with
 `--with-caddy`, from Caddy's official apt repository.
+
+The installer records pre-install user/group and Caddyfile
+metadata once in `/etc/caddy-panel/installer-state`.
+`lxc/uninstall.sh --purge` uses that marker to restore metadata
+and remove only installer-created user/group/membership; without a
+marker (older installs) it leaves those items unchanged rather
+than guessing. GitHub Actions runs pytest and ShellCheck on pushes
+and pull requests; Dependabot checks pip and GitHub Actions weekly.

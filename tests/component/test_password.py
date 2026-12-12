@@ -136,7 +136,7 @@ def test_history_diff_direction_deleted_site_shows_removed(authed):
     name = "Caddyfile.20261212T100000.000000Z.bak"
     (backup_dir / name).write_text(
         current + "\nprowlarr.home.arpa {\n"
-        "\treverse_proxy 192.168.100.32:9696\n}\n")
+        "\treverse_proxy 192.168.1.32:9696\n}\n")
     client = authed["client"]
     html = client.get("/history").get_data(as_text=True)
     assert "4 lines removed since backup" in html
