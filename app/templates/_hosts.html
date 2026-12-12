@@ -36,9 +36,18 @@
 {% endmacro %}
 
 {# DNS column cell: status pill first (aligned across rows), record
-   detail as a small muted line under it. #}
+   detail as a small muted line under it. With several Pi-holes,
+   one pill per Pi-hole (name: status), stacked. #}
 {% macro dns_cell(item, record_ip) %}
+  {%- if item.per_pihole and item.per_pihole|length > 1 %}
+  <span class="dns-per-pihole">
+    {%- for entry in item.per_pihole %}
+    <span class="badge {{ 'ok' if entry.status == 'present' else 'warn' if entry.status in ('missing', 'elsewhere') else '' }}">{{ entry.name }}: {{ entry.status }}</span>
+    {%- endfor %}
+  </span>
+  {%- else %}
   {{ dns_badge(item) }}
+  {%- endif %}
   <div class="dns-detail">{{ dns_detail(item, record_ip) }}</div>
 {% endmacro %}
 

@@ -16,7 +16,8 @@ from catalog import CATALOG, catalog_counts
 from config_service import (SaveError, changes_label,
                             diff_summary, format_backup_time,
                             format_cert_expiry)
-from pihole import PiholeClient, extract_hostnames
+from pihole import (PiholeClient, aggregate_dns_status,
+                    extract_hostnames, normalize_piholes)
 from settings import parse_backup_keep, resolve_backup_keep
 
 
@@ -24,28 +25,53 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
     login_required = auth.login_required(store)
 
     # --- Pi-hole settings -------------------------------------------------
-    def pihole_settings(overrides=None):
+    # Several Pi-holes may be configured (redundant DNS): records
+    # are kept in sync on all of them. Resolution order: the list
+    # saved in Settings (DB key "piholes", JSON) wins, then the
+    # legacy single-Pi-hole DB keys, then the environment
+    # (PIHOLE_URL + PIHOLE_2_URL ...). An explicitly saved empty
+    # list means "no Pi-hole", even if the env has one.
+    def pihole_settings():
         stored = store.get_settings("pihole_")
-        values = {
-            "url": stored.get("pihole_url", cfg.pihole_url),
-            "password": stored.get(
-                "pihole_password", cfg.pihole_password),
+        raw_list = store.get_setting("piholes", None)
+        if raw_list is not None:
+            try:
+                entries = json.loads(raw_list)
+            except ValueError:
+                entries = []
+            piholes = normalize_piholes(entries)
+        elif "pihole_url" in stored:
+            piholes = normalize_piholes([{
+                "url": stored.get("pihole_url", ""),
+                "password": stored.get("pihole_password", ""),
+            }])
+        else:
+            piholes = list(cfg.piholes)
+        return {
+            "piholes": piholes,
             "record_ip": stored.get(
                 "pihole_record_ip", cfg.pihole_record_ip),
+            "configured": bool(piholes),
         }
-        if overrides:
-            values.update(overrides)
-        values["configured"] = bool(values["url"])
-        values["password_set"] = bool(values["password"])
-        return values
 
-    def make_pihole(overrides=None):
-        values = pihole_settings(overrides)
-        if not values["url"]:
-            return None, values
-        return PiholeClient(
-            values["url"], values["password"],
-            timeout=cfg.pihole_timeout), values
+    def make_piholes(values=None):
+        """[(entry, client-or-None, error-or-None)] per Pi-hole."""
+        values = values or pihole_settings()
+        made = []
+        for entry in values["piholes"]:
+            try:
+                client = PiholeClient(
+                    entry["url"], entry["password"],
+                    timeout=cfg.pihole_timeout)
+                made.append((entry, client, None))
+            except ValueError as exc:
+                made.append((entry, None, str(exc)))
+        return made, values
+
+    def close_piholes(made):
+        for _entry, client, _error in made:
+            if client is not None:
+                client.close()
 
     # --- Backup retention ---------------------------------------------------
     def backup_keep_setting():
@@ -99,45 +125,85 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         }
 
     def dns_statuses(hostnames):
-        """Per-hostname Pi-hole status; never raises."""
-        if not hostnames:
-            return {}, {"configured": bool(pihole_settings()["url"])}
-        pihole, values = make_pihole()
-        info = {"configured": bool(values["url"]),
-                "url": values["url"],
+        """Per-hostname Pi-hole status across all Pi-holes.
+
+        Never raises. Each hostname gets an aggregate ``status``
+        (present only when the record is in every Pi-hole) plus a
+        ``per_pihole`` breakdown for display. ``info`` carries one
+        entry per configured Pi-hole with its version/error.
+        """
+        values = pihole_settings()
+        info = {"configured": values["configured"],
                 "record_ip": values["record_ip"],
-                "version": None, "error": None}
-        if pihole is None:
-            return ({h: {"hostname": h, "status": "not configured"}
+                "piholes": []}
+        if not values["piholes"]:
+            return ({h: {"hostname": h, "status": "not configured",
+                         "current": "", "per_pihole": []}
                      for h in hostnames}, info)
+        if not hostnames:
+            # Nothing to check; do not query Pi-hole just to fill
+            # the dashboard card.
+            info["piholes"] = [
+                {"name": e["name"], "url": e["url"],
+                 "version": None, "error": None}
+                for e in values["piholes"]]
+            return {}, info
+        made, _values = make_piholes(values)
+        per_host = {h: [] for h in hostnames}
         try:
-            listed = pihole.list_all()
-            info["version"] = listed.version
-            if not listed.ok:
-                info["error"] = listed.message
-                return ({h: {"hostname": h, "status": "unknown"}
-                         for h in hostnames}, info)
-            statuses = {}
-            for hostname in hostnames:
-                status = pihole.record_status(
-                    hostname, values["record_ip"],
-                    records=listed.records)
-                current = ", ".join(
-                    r.target if r.is_cname else r.ip
-                    for r in listed.records
-                    if r.hostname == hostname)
-                statuses[hostname] = {
-                    "hostname": hostname, "status": status,
-                    "current": current}
-            return statuses, info
+            for entry, client, error in made:
+                entry_info = {"name": entry["name"],
+                              "url": entry["url"],
+                              "version": None, "error": error}
+                listed = None
+                if client is not None:
+                    listed = client.list_all()
+                    entry_info["version"] = listed.version
+                    if not listed.ok:
+                        entry_info["error"] = listed.message
+                info["piholes"].append(entry_info)
+                for hostname in hostnames:
+                    if listed is None or not listed.ok:
+                        per_host[hostname].append({
+                            "name": entry["name"],
+                            "status": "unknown", "current": ""})
+                        continue
+                    status = client.record_status(
+                        hostname, values["record_ip"],
+                        records=listed.records)
+                    current = ", ".join(
+                        r.target if r.is_cname else r.ip
+                        for r in listed.records
+                        if r.hostname == hostname)
+                    per_host[hostname].append({
+                        "name": entry["name"], "status": status,
+                        "current": current})
         finally:
-            pihole.close()
+            close_piholes(made)
+        statuses = {}
+        for hostname in hostnames:
+            breakdown = per_host[hostname]
+            currents = []
+            for item in breakdown:
+                if item["current"] and \
+                        item["current"] not in currents:
+                    currents.append(item["current"])
+            statuses[hostname] = {
+                "hostname": hostname,
+                "status": aggregate_dns_status(
+                    [item["status"] for item in breakdown]),
+                "current": ", ".join(currents),
+                "per_pihole": breakdown,
+            }
+        return statuses, info
 
     def apply_dns(candidate_text, old_text, dns_add, dns_remove):
         """Apply Pi-hole changes AFTER a successful Caddy save.
 
         Decoupled by design: every failure here is reported in the
-        returned dict and never rolls back or blocks Caddy.
+        returned dict and never rolls back or blocks Caddy. With
+        several Pi-holes configured, the same changes are applied
+        to each of them; one being down does not stop the others.
         """
         add_hosts, remove_hosts = [], []
         try:
@@ -162,83 +228,101 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         if not add_hosts and not remove_hosts:
             return {"ok": True, "message": "No Pi-hole changes requested.",
                     "results": []}
-        pihole, values = make_pihole()
-        if pihole is None:
+        values = pihole_settings()
+        if not values["piholes"]:
             return {"ok": False,
                     "message": "Pi-hole is not configured; DNS "
                                "records were not changed.",
                     "results": []}
         if not values["record_ip"]:
-            pihole.close()
             return {"ok": False,
                     "message": "No Pi-hole record IP configured "
                                "(set HOST_IP or PIHOLE_RECORD_IP); "
                                "DNS records were not changed.",
                     "results": []}
+        made, _values = make_piholes(values)
+        multi = len(made) > 1
         results = []
         ok = True
         try:
-            for hostname in add_hosts:
-                result = pihole.ensure_record(
-                    hostname, values["record_ip"])
-                ok = ok and result.ok
-                results.append({
-                    "hostname": hostname, "ok": result.ok,
-                    "changed": result.status in ("added", "deleted"),
-                    "message": result.message})
-            if remove_hosts:
-                listed = pihole.list_all()
-                if not listed.ok:
-                    ok = False
+            for entry, pihole, error in made:
+                name = entry["name"]
+
+                def record(hostname, result_ok, changed, message):
                     results.append({
-                        "hostname": ", ".join(remove_hosts),
-                        "ok": False, "changed": False,
-                        "message": listed.message})
-                else:
-                    for hostname in remove_hosts:
-                        mine = [r for r in listed.records
-                                if r.hostname == hostname
-                                and not r.is_cname
-                                and r.ip == values["record_ip"]]
-                        others = [r for r in listed.records
-                                  if r.hostname == hostname
-                                  and r not in mine]
-                        if not mine:
-                            results.append({
-                                "hostname": hostname, "ok": True,
-                                "changed": False,
-                                "message": "no panel-managed record "
-                                           "to remove"
-                                           + (" (record points "
-                                              "elsewhere, left alone)"
-                                              if others else "")})
-                            continue
-                        for record in mine:
-                            result = pihole.delete_record(
-                                hostname, record.ip)
-                            ok = ok and result.ok
-                            results.append({
-                                "hostname": hostname,
-                                "ok": result.ok,
-                                "changed": result.status in (
-                                    "added", "deleted"),
-                                "message": result.message})
+                        "hostname": hostname, "pihole": name,
+                        "ok": result_ok, "changed": changed,
+                        "message": message})
+
+                if pihole is None:
+                    ok = False
+                    record(", ".join(add_hosts + remove_hosts),
+                           False, False,
+                           "invalid Pi-hole URL: %s" % error)
+                    continue
+                for hostname in add_hosts:
+                    result = pihole.ensure_record(
+                        hostname, values["record_ip"])
+                    ok = ok and result.ok
+                    record(hostname, result.ok,
+                           result.status in ("added", "deleted"),
+                           result.message)
+                if remove_hosts:
+                    listed = pihole.list_all()
+                    if not listed.ok:
+                        ok = False
+                        record(", ".join(remove_hosts), False,
+                               False, listed.message)
+                    else:
+                        for hostname in remove_hosts:
+                            mine = [r for r in listed.records
+                                    if r.hostname == hostname
+                                    and not r.is_cname
+                                    and r.ip == values["record_ip"]]
+                            others = [r for r in listed.records
+                                      if r.hostname == hostname
+                                      and r not in mine]
+                            if not mine:
+                                record(
+                                    hostname, True, False,
+                                    "no panel-managed record "
+                                    "to remove"
+                                    + (" (record points "
+                                       "elsewhere, left alone)"
+                                       if others else ""))
+                                continue
+                            for rec in mine:
+                                result = pihole.delete_record(
+                                    hostname, rec.ip)
+                                ok = ok and result.ok
+                                record(
+                                    hostname, result.ok,
+                                    result.status in (
+                                        "added", "deleted"),
+                                    result.message)
         finally:
-            pihole.close()
+            close_piholes(made)
         lines = []
         unchanged = [r for r in results
                      if r["ok"] and not r["changed"]]
         if unchanged:
             count = len(unchanged)
-            lines.append(
-                "%d host%s already correct in Pi-hole"
-                % (count, "" if count == 1 else "s"))
+            if multi:
+                lines.append(
+                    "%d record%s already correct in Pi-holes"
+                    % (count, "s" if count != 1 else ""))
+            else:
+                lines.append(
+                    "%d host%s already correct in Pi-hole"
+                    % (count, "s" if count != 1 else ""))
         for result in results:
             if result["ok"] and not result["changed"]:
                 continue
             message = result["message"]
             if result["hostname"] not in message:
                 message = "%s: %s" % (result["hostname"], message)
+            if multi:
+                message = "[%s] %s" % (result["pihole"], message)
             lines.append(message)
         return {"ok": ok,
                 "message": ("Pi-hole DNS updated." if ok else
@@ -515,21 +599,25 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
                     if directive not in info_for_host["directives"]:
                         info_for_host["directives"].append(directive)
         statuses, info = dns_statuses(hostnames)
-        records = []
-        pihole, values = make_pihole()
-        if pihole is not None:
-            try:
-                listed = pihole.list_all()
-                if listed.ok:
-                    records = listed.records
-                    info["version"] = listed.version
-                elif not info.get("error"):
-                    info["error"] = listed.message
-            finally:
-                pihole.close()
-        info["configured"] = bool(values["url"])
-        info["url"] = values["url"]
-        info["record_ip"] = values["record_ip"]
+        # Local records per Pi-hole: with redundant Pi-holes they
+        # can legitimately differ, so each gets its own section.
+        sections = []
+        made, values = make_piholes()
+        try:
+            for index, (entry, client, error) in enumerate(made):
+                section = {"index": index, "name": entry["name"],
+                           "url": entry["url"], "version": None,
+                           "error": error, "records": []}
+                if client is not None:
+                    listed = client.list_all()
+                    section["version"] = listed.version
+                    if listed.ok:
+                        section["records"] = listed.records
+                    elif not section["error"]:
+                        section["error"] = listed.message
+                sections.append(section)
+        finally:
+            close_piholes(made)
         host_statuses = []
         for hostname in hostnames:
             if hostname not in statuses:
@@ -539,7 +627,7 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
                 hostname, {"upstreams": [], "directives": []}))
             host_statuses.append(item)
         return render_template(
-            "pihole.html", pihole=info, records=records,
+            "pihole.html", pihole=info, sections=sections,
             homelab=homelab_settings(),
             caddy_hostnames=set(hostnames),
             host_statuses=host_statuses)
@@ -550,9 +638,11 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         values = pihole_settings()
         return render_template(
             "settings.html",
-            pihole={"url": values["url"],
-                    "record_ip": values["record_ip"],
-                    "password_set": values["password_set"]},
+            pihole={"entries": [
+                        {"name": e["name"], "url": e["url"],
+                         "password_set": bool(e["password"])}
+                        for e in values["piholes"]],
+                    "record_ip": values["record_ip"]},
             homelab=homelab_settings(),
             panel_site=panel_site_status(),
             backup_keep=backup_keep_setting(),
@@ -564,19 +654,53 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
     @app.route("/settings/pihole", methods=["POST"])
     @login_required
     def settings_pihole():
-        store.set_setting(
-            "pihole_url", request.form.get("pihole_url", "").strip())
+        # Repeatable rows: name/url/password per Pi-hole. A blank
+        # password keeps the stored one for the same URL; the
+        # clear checkbox (value = row index) removes it. Rows
+        # with a blank URL are dropped, which is also how a
+        # Pi-hole is removed.
+        names = request.form.getlist("pihole_name")
+        urls = request.form.getlist("pihole_url")
+        passwords = request.form.getlist("pihole_password")
+        clear = set(request.form.getlist("clear_password"))
+        stored_passwords = {
+            e["url"]: e["password"]
+            for e in pihole_settings()["piholes"]}
+        entries = []
+        for index, url in enumerate(urls):
+            url = url.strip()
+            if not url:
+                continue
+            password = passwords[index] \
+                if index < len(passwords) else ""
+            if str(index) in clear:
+                password = ""
+            elif not password:
+                password = stored_passwords.get(url, "")
+            entries.append({
+                "name": names[index].strip()
+                        if index < len(names) else "",
+                "url": url,
+                "password": password,
+            })
+        entries = normalize_piholes(entries)
+        store.set_setting("piholes", json.dumps(entries))
+        # Legacy single-Pi-hole keys are superseded by the list;
+        # clear them so no stale secret lingers.
+        store.set_setting("pihole_url", None)
+        store.set_setting("pihole_password", None)
         store.set_setting(
             "pihole_record_ip",
             request.form.get("pihole_record_ip", "").strip())
-        if request.form.get("clear_password"):
-            store.set_setting("pihole_password", "")
-        elif request.form.get("pihole_password"):
-            store.set_setting(
-                "pihole_password", request.form["pihole_password"])
-        backup_mod.audit(cfg.audit_log, "pihole-settings-saved",
-                         f"ip={request.remote_addr}")
-        flash("Pi-hole settings saved.", "success")
+        backup_mod.audit(
+            cfg.audit_log, "pihole-settings-saved",
+            f"count={len(entries)} ip={request.remote_addr}")
+        if entries:
+            flash("Pi-hole settings saved (%d configured)."
+                  % len(entries), "success")
+        else:
+            flash("Pi-hole settings saved (none configured).",
+                  "success")
         return redirect(url_for("settings_page"))
 
     @app.route("/settings/password", methods=["POST"])
@@ -721,7 +845,10 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         return render_template(
             "backup.html",
             pihole={"configured": values["configured"],
-                    "url": values["url"]})
+                    "entries": [
+                        {"index": i, "name": e["name"],
+                         "url": e["url"]}
+                        for i, e in enumerate(values["piholes"])]})
 
     @app.route("/backup/caddy", methods=["POST"])
     @login_required
@@ -742,10 +869,25 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
     @app.route("/backup/pihole", methods=["POST"])
     @login_required
     def backup_pihole():
-        pihole, values = make_pihole()
-        if pihole is None:
+        values = pihole_settings()
+        if not values["piholes"]:
             flash("Pi-hole is not configured; set it up in "
                   "Settings first.", "error")
+            return redirect(url_for("backup_page"))
+        try:
+            index = int(request.form.get("pihole_index", 0))
+        except (TypeError, ValueError):
+            index = 0
+        if not 0 <= index < len(values["piholes"]):
+            index = 0
+        entry = values["piholes"][index]
+        made, _values = make_piholes(
+            {"piholes": [entry], "record_ip": values["record_ip"],
+             "configured": True})
+        _entry, pihole, error = made[0]
+        if pihole is None:
+            flash(f"Teleporter download failed: invalid Pi-hole "
+                  f"URL for {entry['name']}: {error}", "error")
             return redirect(url_for("backup_page"))
         try:
             download = pihole.download_teleporter()
@@ -754,14 +896,18 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         if not download.ok or not download.data:
             backup_mod.audit(
                 cfg.audit_log, "backup-pihole-failed",
-                f"status={download.status} ip={request.remote_addr}")
-            flash(f"Teleporter download failed: {download.message}",
-                  "error")
+                f"pihole={entry['name']} status={download.status} "
+                f"ip={request.remote_addr}")
+            flash(f"Teleporter download from {entry['name']} "
+                  f"failed: {download.message}", "error")
             return redirect(url_for("backup_page"))
-        filename = backup_mod.teleporter_filename(download.filename)
+        label = entry["name"] if len(values["piholes"]) > 1 else None
+        filename = backup_mod.teleporter_filename(
+            download.filename, label=label)
         backup_mod.audit(
             cfg.audit_log, "backup-pihole-download",
-            f"file={filename} version={download.version} "
+            f"pihole={entry['name']} file={filename} "
+            f"version={download.version} "
             f"bytes={len(download.data)} ip={request.remote_addr}")
         return send_file(
             io.BytesIO(download.data),
@@ -850,107 +996,210 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
     @login_required
     def api_pihole_test():
         payload = request.get_json(silent=True) or {}
-        overrides = {}
-        if "pihole_url" in payload:
-            overrides["url"] = str(payload["pihole_url"]).strip()
-        if payload.get("pihole_password"):
-            overrides["password"] = str(payload["pihole_password"])
-        if "pihole_record_ip" in payload:
-            overrides["record_ip"] = str(
-                payload["pihole_record_ip"]).strip()
-        pihole, values = make_pihole(overrides or None)
-        if pihole is None:
+        # Settings row test: ad-hoc URL/password from the form.
+        # Blank password falls back to the stored one for that URL.
+        if payload.get("pihole_url"):
+            url = str(payload["pihole_url"]).strip()
+            password = str(payload.get("pihole_password") or "")
+            if not password:
+                password = next(
+                    (e["password"]
+                     for e in pihole_settings()["piholes"]
+                     if e["url"] == url), "")
+            entries = normalize_piholes([{
+                "name": str(payload.get("pihole_name") or ""),
+                "url": url, "password": password}])
+        else:
+            entries = pihole_settings()["piholes"]
+        if not entries:
             return jsonify(
                 ok=False,
                 error="Pi-hole URL is not configured."), 400
+        made, _values = make_piholes(
+            {"piholes": entries, "record_ip": "",
+             "configured": True})
+        results = []
         try:
-            result = pihole.test_connection()
+            for entry, client, error in made:
+                if client is None:
+                    results.append({
+                        "name": entry["name"], "ok": False,
+                        "message": "invalid Pi-hole URL: %s" % error,
+                        "version": None, "status": "invalid"})
+                    continue
+                result = client.test_connection()
+                results.append({
+                    "name": entry["name"], "ok": result.ok,
+                    "message": result.message,
+                    "version": result.version,
+                    "status": result.status})
         finally:
-            pihole.close()
-        return jsonify(ok=result.ok, message=result.message,
-                       version=result.version,
-                       status=result.status), \
-            (200 if result.ok else 502)
+            close_piholes(made)
+        ok = all(r["ok"] for r in results)
+        if len(results) == 1:
+            message = results[0]["message"]
+        else:
+            message = "\n".join(
+                "[%s] %s" % (r["name"], r["message"])
+                for r in results)
+        return jsonify(
+            ok=ok, message=message,
+            version=results[0]["version"] if results else None,
+            status=results[0]["status"] if results else None,
+            results=results), (200 if ok else 502)
 
     @app.route("/api/pihole/fix", methods=["POST"])
     @login_required
     def api_pihole_fix():
         payload = request.get_json(silent=True) or {}
         hostname = str(payload.get("hostname", "")).strip()
-        pihole, values = make_pihole()
-        if pihole is None:
+        values = pihole_settings()
+        if not values["piholes"]:
             return jsonify(ok=False,
                            error="Pi-hole is not configured."), 400
         if not values["record_ip"]:
-            pihole.close()
             return jsonify(
                 ok=False,
                 error="No Pi-hole record IP configured."), 400
+        made, _values = make_piholes(values)
+        results = []
         try:
-            # Fix means: remove conflicting panel-managed records for
-            # this hostname, then ensure the right one exists.
-            listed = pihole.list_all()
-            if listed.ok:
-                for record in listed.records:
-                    if record.hostname == hostname.lower() and \
-                            not record.is_cname and \
-                            record.ip != values["record_ip"]:
-                        pihole.delete_record(hostname, record.ip)
-            result = pihole.ensure_record(
-                hostname, values["record_ip"])
+            for entry, pihole, error in made:
+                if pihole is None:
+                    results.append({
+                        "name": entry["name"], "ok": False,
+                        "message": "invalid Pi-hole URL: %s" % error,
+                        "status": "invalid"})
+                    continue
+                # Fix means: remove conflicting panel-managed
+                # records for this hostname, then ensure the
+                # right one exists. Done on every Pi-hole.
+                listed = pihole.list_all()
+                if listed.ok:
+                    for record in listed.records:
+                        if record.hostname == hostname.lower() and \
+                                not record.is_cname and \
+                                record.ip != values["record_ip"]:
+                            pihole.delete_record(hostname, record.ip)
+                result = pihole.ensure_record(
+                    hostname, values["record_ip"])
+                results.append({
+                    "name": entry["name"], "ok": result.ok,
+                    "message": result.message,
+                    "status": result.status})
         finally:
-            pihole.close()
+            close_piholes(made)
+        ok = all(r["ok"] for r in results)
         backup_mod.audit(
             cfg.audit_log, "pihole-dns-fix",
-            f"host={hostname} ok={result.ok} "
-            f"ip={request.remote_addr}")
-        return jsonify(ok=result.ok, message=result.message,
-                       status=result.status), \
-            (200 if result.ok else 502)
+            f"host={hostname} ok={ok} "
+            f"piholes={len(results)} ip={request.remote_addr}")
+        if len(results) == 1:
+            message = results[0]["message"]
+        else:
+            message = "\n".join(
+                "[%s] %s" % (r["name"], r["message"])
+                for r in results)
+        return jsonify(
+            ok=ok, message=message,
+            status=results[0]["status"] if results else None,
+            results=results), (200 if ok else 502)
+
+    def _pihole_targets(payload):
+        """Clients for a records add/delete: one index or all."""
+        values = pihole_settings()
+        entries = values["piholes"]
+        index = payload.get("pihole_index")
+        if index is not None:
+            try:
+                index = int(index)
+            except (TypeError, ValueError):
+                index = -1
+            entries = entries[index:index + 1] \
+                if 0 <= index < len(entries) else []
+        made, _values = make_piholes(
+            {"piholes": entries,
+             "record_ip": values["record_ip"],
+             "configured": bool(entries)})
+        return made, values
+
+    def _records_response(results):
+        ok = bool(results) and all(r["ok"] for r in results)
+        if len(results) == 1:
+            message = results[0]["message"]
+        else:
+            message = "\n".join(
+                "[%s] %s" % (r["name"], r["message"])
+                for r in results)
+        return jsonify(
+            ok=ok, message=message,
+            status=results[0]["status"] if results else None,
+            results=results), (200 if ok else 502)
 
     @app.route("/api/pihole/records", methods=["POST"])
     @login_required
     def api_pihole_add_record():
         payload = request.get_json(silent=True) or {}
-        pihole, values = make_pihole()
-        if pihole is None:
+        made, values = _pihole_targets(payload)
+        if not made:
             return jsonify(ok=False,
                            error="Pi-hole is not configured."), 400
+        results = []
         try:
-            if payload.get("kind") == "CNAME":
-                result = pihole.add_cname(
-                    str(payload.get("hostname", "")),
-                    str(payload.get("target", "")),
-                    payload.get("ttl"))
-            else:
-                result = pihole.add_record(
-                    str(payload.get("hostname", "")),
-                    str(payload.get("ip") or values["record_ip"]))
+            for entry, pihole, error in made:
+                if pihole is None:
+                    results.append({
+                        "name": entry["name"], "ok": False,
+                        "message": "invalid Pi-hole URL: %s" % error,
+                        "status": "invalid"})
+                    continue
+                if payload.get("kind") == "CNAME":
+                    result = pihole.add_cname(
+                        str(payload.get("hostname", "")),
+                        str(payload.get("target", "")),
+                        payload.get("ttl"))
+                else:
+                    result = pihole.add_record(
+                        str(payload.get("hostname", "")),
+                        str(payload.get("ip")
+                            or values["record_ip"]))
+                results.append({
+                    "name": entry["name"], "ok": result.ok,
+                    "message": result.message,
+                    "status": result.status})
         finally:
-            pihole.close()
-        return jsonify(ok=result.ok, message=result.message,
-                       status=result.status), \
-            (200 if result.ok else 502)
+            close_piholes(made)
+        return _records_response(results)
 
     @app.route("/api/pihole/records/delete", methods=["POST"])
     @login_required
     def api_pihole_delete_record():
         payload = request.get_json(silent=True) or {}
-        pihole, _values = make_pihole()
-        if pihole is None:
+        made, _values = _pihole_targets(payload)
+        if not made:
             return jsonify(ok=False,
                            error="Pi-hole is not configured."), 400
+        results = []
         try:
-            if payload.get("kind") == "CNAME":
-                result = pihole.delete_cname(
-                    str(payload.get("hostname", "")),
-                    str(payload.get("target", "")) or None)
-            else:
-                result = pihole.delete_record(
-                    str(payload.get("hostname", "")),
-                    str(payload.get("ip", "")))
+            for entry, pihole, error in made:
+                if pihole is None:
+                    results.append({
+                        "name": entry["name"], "ok": False,
+                        "message": "invalid Pi-hole URL: %s" % error,
+                        "status": "invalid"})
+                    continue
+                if payload.get("kind") == "CNAME":
+                    result = pihole.delete_cname(
+                        str(payload.get("hostname", "")),
+                        str(payload.get("target", "")) or None)
+                else:
+                    result = pihole.delete_record(
+                        str(payload.get("hostname", "")),
+                        str(payload.get("ip", "")))
+                results.append({
+                    "name": entry["name"], "ok": result.ok,
+                    "message": result.message,
+                    "status": result.status})
         finally:
-            pihole.close()
-        return jsonify(ok=result.ok, message=result.message,
-                       status=result.status), \
-            (200 if result.ok else 502)
+            close_piholes(made)
+        return _records_response(results)

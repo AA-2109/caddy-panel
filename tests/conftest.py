@@ -203,11 +203,8 @@ def stub():
     server.shutdown()
 
 
-@pytest.fixture()
-def panel(tmp_path, stub):
-    """Flask app + test client wired to stub Caddy/Pi-hole APIs."""
+def _make_panel(tmp_path, stub_url, piholes):
     from app import create_app
-    state, stub_url = stub
     caddyfile = tmp_path / "Caddyfile"
     caddyfile.write_text(SAMPLE_CADDYFILE)
     fake_caddy = write_fake_caddy(tmp_path / "caddy")
@@ -222,18 +219,49 @@ def panel(tmp_path, stub):
         "state_db": str(tmp_path / "state.sqlite3"),
         "tls_cert": str(tmp_path / "cert.pem"),
         "tls_key": str(tmp_path / "key.pem"),
-        "pihole_url": stub_url,
-        "pihole_password": "pihole-password",
+        "piholes": piholes,
         "pihole_record_ip": "192.168.1.10",
         "caddy_data_dir": str(tmp_path / "caddy-data"),
         "audit_log": str(tmp_path / "audit.log"),
     })
     app.config["TESTING"] = True
+    return app, caddyfile
+
+
+@pytest.fixture()
+def panel(tmp_path, stub):
+    """Flask app + test client wired to stub Caddy/Pi-hole APIs."""
+    state, stub_url = stub
+    app, caddyfile = _make_panel(tmp_path, stub_url, [{
+        "name": "primary", "url": stub_url,
+        "password": "pihole-password",
+    }])
     return {
         "app": app, "client": app.test_client(), "state": state,
         "stub_url": stub_url, "tmp": tmp_path,
         "caddyfile": caddyfile,
     }
+
+
+@pytest.fixture()
+def panel_two_piholes(tmp_path, stub):
+    """Panel with two stub Pi-holes (redundant DNS pair)."""
+    state, stub_url = stub
+    state2 = StubState()
+    server2, stub2_url = make_stub_server(state2)
+    app, caddyfile = _make_panel(tmp_path, stub_url, [
+        {"name": "primary", "url": stub_url,
+         "password": "pihole-password"},
+        {"name": "secondary", "url": stub2_url,
+         "password": "pihole-password"},
+    ])
+    yield {
+        "app": app, "client": app.test_client(), "state": state,
+        "state2": state2, "stub_url": stub_url,
+        "stub2_url": stub2_url, "tmp": tmp_path,
+        "caddyfile": caddyfile,
+    }
+    server2.shutdown()
 
 
 def csrf(client, path="/login"):
@@ -257,3 +285,9 @@ def login(panel):
 def authed(panel):
     login(panel)
     return panel
+
+
+@pytest.fixture()
+def authed_two_piholes(panel_two_piholes):
+    login(panel_two_piholes)
+    return panel_two_piholes

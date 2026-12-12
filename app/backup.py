@@ -8,6 +8,7 @@ requested -- the default archive contains configuration only.
 import io
 import json
 import os
+import re
 import tarfile
 from datetime import datetime, timezone
 
@@ -36,8 +37,13 @@ def archive_filename(prefix, extension, now=None):
     return f"{prefix}-{stamp}{extension}"
 
 
-def teleporter_filename(original_name, now=None):
-    """Timestamped Teleporter filename preserving its extension."""
+def teleporter_filename(original_name, now=None, label=None):
+    """Timestamped Teleporter filename preserving its extension.
+
+    ``label`` (the Pi-hole's display name) is included when
+    several Pi-holes are configured, so downloads from each stay
+    distinguishable.
+    """
     extension = ".zip"
     if original_name:
         lowered = original_name.lower()
@@ -45,7 +51,12 @@ def teleporter_filename(original_name, now=None):
             if lowered.endswith(candidate):
                 extension = candidate
                 break
-    return archive_filename("pihole-teleporter", extension, now)
+    prefix = "pihole-teleporter"
+    if label:
+        slug = re.sub(r"[^A-Za-z0-9._-]+", "-", str(label)).strip("-.")
+        if slug:
+            prefix = "%s-%s" % (prefix, slug)
+    return archive_filename(prefix, extension, now)
 
 
 def _add_bytes(tar, name, data, mtime, mode=0o644):

@@ -3,15 +3,18 @@
 {% block title %}Pi-hole DNS · Caddy Panel{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Pi-hole local DNS</h1>
-<p class="sub">Local DNS records for your Caddy hostnames, managed through the Pi-hole API.</p></div>
+<p class="sub">Local DNS records for your Caddy hostnames, managed through the Pi-hole API{% if sections|length > 1 %} — kept in sync across all {{ sections|length }} Pi-holes{% endif %}.</p></div>
 {% if not pihole.configured %}
 <section class="card"><p>Pi-hole is not configured yet. Add its URL and password/app-password in <a href="{{ url_for('settings_page') }}">Settings</a>, then Caddy site hostnames can be added to local DNS automatically.</p></section>
 {% else %}
 <section class="card">
-  <p><span class="badge {{ 'ok' if not pihole.error else 'bad' }}">{{ "connected" if not pihole.error else "error" }}</span>
-  <span class="muted">{{ pihole.url }}{% if pihole.version %} · {{ pihole.version }}{% endif %} · records point to <code>{{ pihole.record_ip or "not set" }}</code></span></p>
-  {% if pihole.error %}<p class="small muted">{{ pihole.error }}</p>{% endif %}
-  <div class="toolbar"><button id="test-btn" class="secondary" type="button">Test connection</button></div>
+  {% for section in sections %}
+  <p><span class="badge {{ 'ok' if not section.error else 'bad' }}">{{ "connected" if not section.error else "error" }}</span>
+  <span class="muted"><strong>{{ section.name }}</strong> · {{ section.url }}{% if section.version %} · {{ section.version }}{% endif %}</span></p>
+  {% if section.error %}<p class="small muted">{{ section.error }}</p>{% endif %}
+  {% endfor %}
+  <p class="small muted">Records point to <code>{{ pihole.record_ip or "not set" }}</code>.</p>
+  <div class="toolbar"><button id="test-btn" class="secondary" type="button">Test connection{{ "s" if sections|length > 1 }}</button></div>
   <div id="result" class="result"></div>
 </section>
 
@@ -32,15 +35,18 @@
 {% else %}<p class="muted">No hostnames found in Caddy site addresses.</p>{% endif %}
 </section>
 
+{% for section in sections %}
 <section class="card">
-  <div class="section-head"><h2>Local DNS records</h2>
-  {% if records %}<span class="host-summary">{{ records|length }} record{{ "s" if records|length != 1 }} in Pi-hole</span>{% endif %}</div>
-{% if records %}
+  <div class="section-head"><h2>Local DNS records{% if sections|length > 1 %} — {{ section.name }}{% endif %}</h2>
+  {% if section.records %}<span class="host-summary">{{ section.records|length }} record{{ "s" if section.records|length != 1 }}</span>{% endif %}</div>
+{% if section.error %}
+<p class="muted">Could not read records: {{ section.error }}</p>
+{% elif section.records %}
 <div class="table-wrap">
 <table class="host-table record-table">
   <thead><tr><th>Hostname</th><th>IP / target</th><th>Type</th><th class="actions-cell">Actions</th></tr></thead>
   <tbody>
-{% for record in records %}
+{% for record in section.records %}
   <tr>
     <td class="host-cell">{{ host_name(record.hostname, homelab.domain) }}</td>
     <td class="mono-cell"><span class="mono">{{ record.ip or record.target }}</span></td>
@@ -50,15 +56,20 @@
       <span class="badge"{% if tip %} tabindex="0" data-tip="{{ tip }}" aria-label="{{ record.kind }}: {{ tip }}"{% endif %}>{{ record.kind }}</span>
       {% if record.hostname in caddy_hostnames %}<span class="badge ok" tabindex="0" data-tip="This record matches a site in your Caddyfile" aria-label="Caddy host: this record matches a site in your Caddyfile">Caddy host</span>{% endif %}</td>
     <td class="actions-cell">
-      <button class="small danger dns-delete" title="Delete record" data-hostname="{{ record.hostname }}" data-ip="{{ record.ip }}" data-kind="{{ record.kind }}" data-target="{{ record.target or '' }}">Delete</button>
+      <button class="small danger dns-delete" title="Delete record from {{ section.name }}" data-hostname="{{ record.hostname }}" data-ip="{{ record.ip }}" data-kind="{{ record.kind }}" data-target="{{ record.target or '' }}" data-pihole-index="{{ section.index }}">Delete</button>
     </td>
   </tr>
 {% endfor %}
   </tbody>
 </table>
 </div>
-{% else %}<p class="muted">No local records returned by Pi-hole.</p>{% endif %}
-<h3>Add record manually</h3>
+{% else %}<p class="muted">No local records returned by {{ section.name }}.</p>{% endif %}
+</section>
+{% endfor %}
+
+<section class="card">
+<h2>Add record manually</h2>
+{% if sections|length > 1 %}<p class="muted small">The record is added to all {{ sections|length }} Pi-holes.</p>{% endif %}
 <form id="add-record-form">
   <div class="args record-form">
     <div class="field"><label>Hostname</label><input name="hostname" placeholder="app.{{ homelab.domain or 'home.lan' }}" required></div>

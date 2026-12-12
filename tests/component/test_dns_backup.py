@@ -51,7 +51,7 @@ def test_settings_clear_password(authed):
     client.post("/settings/pihole", data={
         "csrf_token": token, "pihole_url": authed["stub_url"],
         "pihole_password": "", "pihole_record_ip": "",
-        "clear_password": "1"})
+        "clear_password": "0"})
     # Test connection still works password-less against the stub,
     # and the stored password is gone (stub accepts empty too).
     token = csrf(client, "/settings")

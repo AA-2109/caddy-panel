@@ -40,9 +40,13 @@
   <section class="card">
     <h2>Pi-hole DNS</h2>
     {% if pihole.configured %}
-      <p><span class="badge {{ 'ok' if not pihole.error else 'bad' }}">{{ "connected" if not pihole.error else "error" }}</span>
-      <span class="small muted">{{ pihole.url }}{% if pihole.version %} · {{ pihole.version }}{% endif %}</span></p>
-      {% if pihole.error %}<p class="small muted">{{ pihole.error }}</p>{% endif %}
+      {% for entry in pihole.piholes %}
+      <p>{% if entry.error %}<span class="badge bad">error</span>
+      {% elif entry.version %}<span class="badge ok">connected</span>
+      {% else %}<span class="badge">configured</span>{% endif %}
+      <span class="small muted">{{ entry.name }} · {{ entry.url }}{% if entry.version %} · {{ entry.version }}{% endif %}</span></p>
+      {% if entry.error %}<p class="small muted">{{ entry.error }}</p>{% endif %}
+      {% endfor %}
       <p class="small">Records point to <code>{{ pihole.record_ip or "not set" }}</code>.</p>
     {% else %}
       <p class="muted">Not configured. Add your Pi-hole in <a href="{{ url_for('settings_page') }}">Settings</a> to create local DNS records for Caddy hosts automatically.</p>

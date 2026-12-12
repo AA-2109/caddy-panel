@@ -5,7 +5,9 @@ setup happen in ``app.create_app()`` so tests can create isolated
 instances with explicit overrides.
 """
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from pihole import normalize_piholes
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(BASE_DIR)
@@ -67,6 +69,33 @@ def resolve_backup_keep(stored, env_value):
         return BACKUP_KEEP_DEFAULT
 
 
+MAX_PIHOLES = 8
+
+
+def piholes_from_env(environ=None):
+    """Configured Pi-holes from the environment.
+
+    ``PIHOLE_URL``/``PIHOLE_PASSWORD``/``PIHOLE_NAME`` is the
+    first; additional Pi-holes (redundant DNS) use numbered
+    variables ``PIHOLE_2_URL`` ... ``PIHOLE_8_URL`` with matching
+    ``_PASSWORD``/``_NAME``. Entries without a URL are skipped,
+    so numbering gaps are fine.
+    """
+    env = os.environ if environ is None else environ
+    entries = [{
+        "name": env.get("PIHOLE_NAME", ""),
+        "url": env.get("PIHOLE_URL", ""),
+        "password": env.get("PIHOLE_PASSWORD", ""),
+    }]
+    for number in range(2, MAX_PIHOLES + 1):
+        entries.append({
+            "name": env.get("PIHOLE_%d_NAME" % number, ""),
+            "url": env.get("PIHOLE_%d_URL" % number, ""),
+            "password": env.get("PIHOLE_%d_PASSWORD" % number, ""),
+        })
+    return normalize_piholes(entries)
+
+
 @dataclass
 class AppConfig:
     admin_password: str | None
@@ -82,8 +111,6 @@ class AppConfig:
     state_db: str
     tls_cert: str
     tls_key: str
-    pihole_url: str
-    pihole_password: str
     pihole_record_ip: str
     pihole_timeout: float
     caddy_data_dir: str
@@ -96,6 +123,9 @@ class AppConfig:
     # https://caddy-panel:8443 for the panel-only Docker image.
     panel_upstream: str = ""
     reset_admin_password: bool = False
+    # Configured Pi-holes: [{name, url, password}], first is the
+    # primary. Settings saved in the panel DB override this.
+    piholes: list = field(default_factory=list)
 
     @classmethod
     def from_env(cls, overrides=None):
@@ -122,8 +152,7 @@ class AppConfig:
                 "TLS_CERT", os.path.join(DATA_DIR, "certs", "cert.pem")),
             "tls_key": os.getenv(
                 "TLS_KEY", os.path.join(DATA_DIR, "certs", "key.pem")),
-            "pihole_url": os.getenv("PIHOLE_URL", "").strip(),
-            "pihole_password": os.getenv("PIHOLE_PASSWORD", ""),
+            "piholes": piholes_from_env(),
             "pihole_record_ip": os.getenv(
                 "PIHOLE_RECORD_IP", host_ip or "").strip(),
             "pihole_timeout": float(os.getenv("PIHOLE_TIMEOUT", "5")),
@@ -142,7 +171,17 @@ class AppConfig:
                 "RESET_ADMIN_PASSWORD", "").strip() in ("1", "true"),
         }
         if overrides:
+            overrides = dict(overrides)
+            # Legacy single-Pi-hole overrides (tests, older code).
+            legacy_url = overrides.pop("pihole_url", None)
+            legacy_password = overrides.pop("pihole_password", None)
+            if legacy_url is not None and "piholes" not in overrides:
+                overrides["piholes"] = normalize_piholes([{
+                    "url": legacy_url,
+                    "password": legacy_password or "",
+                }])
             values.update(overrides)
+        values["piholes"] = normalize_piholes(values["piholes"])
         if isinstance(values["secret_key"], str):
             values["secret_key"] = values["secret_key"].encode("utf-8")
         values["caddy_admin_url"] = str(

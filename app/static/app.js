@@ -115,10 +115,14 @@ document.addEventListener("DOMContentLoaded", () => {
     button.addEventListener("click", async () => {
       if (!confirm("Delete Pi-hole record " + button.dataset.hostname + "?")) return;
       button.disabled = true;
-      const {ok, data} = await postJSON("/api/pihole/records/delete", {
+      const payload = {
         hostname: button.dataset.hostname, ip: button.dataset.ip,
         kind: button.dataset.kind, target: button.dataset.target
-      });
+      };
+      if (button.dataset.piholeIndex !== undefined) {
+        payload.pihole_index = Number(button.dataset.piholeIndex);
+      }
+      const {ok, data} = await postJSON("/api/pihole/records/delete", payload);
       showResult(resultElement(), ok && data.ok !== false,
         data.message || data.error || (ok ? "Deleted." : "Failed."));
       if (ok && data.ok !== false) setTimeout(() => location.reload(), 700);
@@ -140,22 +144,80 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   const testBtn = document.getElementById("test-btn");
   if (testBtn) {
+    // Pi-hole page: test every configured Pi-hole.
     testBtn.addEventListener("click", async () => {
       testBtn.disabled = true;
-      // On the settings page, test the values currently in the form
-      // (without saving them); elsewhere test the saved config.
-      const payload = {};
-      const urlField = document.getElementById("pihole_url");
-      if (urlField) {
-        payload.pihole_url = urlField.value;
-        payload.pihole_password = document.getElementById("pihole_password").value;
-        payload.pihole_record_ip = document.getElementById("pihole_record_ip").value;
-      }
-      const {ok, data} = await postJSON("/api/pihole/test", payload);
+      const {ok, data} = await postJSON("/api/pihole/test", {});
       showResult(resultElement(), ok && data.ok !== false,
         data.message || data.error || (ok ? "Connection OK." : "Connection failed."));
       testBtn.disabled = false;
     });
+  }
+  // Settings page: repeatable Pi-hole rows. Test uses the row's
+  // current (unsaved) values; a blank password falls back to the
+  // stored one for that URL on the server.
+  const rowsBox = document.getElementById("pihole-rows");
+  function renumberPiholeRows() {
+    if (!rowsBox) return;
+    rowsBox.querySelectorAll(".pihole-row").forEach((row, index) => {
+      row.querySelector("legend").textContent = "Pi-hole " + (index + 1);
+      const clear = row.querySelector('input[name="clear_password"]');
+      if (clear) clear.value = String(index);
+    });
+  }
+  function wirePiholeRow(row) {
+    const test = row.querySelector(".pihole-test-btn");
+    if (test) {
+      test.addEventListener("click", async () => {
+        test.disabled = true;
+        const payload = {
+          pihole_name: row.querySelector('input[name="pihole_name"]').value,
+          pihole_url: row.querySelector('input[name="pihole_url"]').value,
+          pihole_password: row.querySelector('input[name="pihole_password"]').value
+        };
+        const {ok, data} = await postJSON("/api/pihole/test", payload);
+        showResult(resultElement(), ok && data.ok !== false,
+          data.message || data.error || (ok ? "Connection OK." : "Connection failed."));
+        test.disabled = false;
+      });
+    }
+    const remove = row.querySelector(".pihole-remove-btn");
+    if (remove) {
+      remove.addEventListener("click", () => {
+        if (rowsBox.querySelectorAll(".pihole-row").length <= 1) {
+          // Keep one (blank) row so the form shape stays obvious;
+          // blank URL = not configured.
+          row.querySelectorAll("input").forEach((input) => {
+            if (input.type === "checkbox") input.checked = false;
+            else input.value = "";
+          });
+          return;
+        }
+        row.remove();
+        renumberPiholeRows();
+      });
+    }
+  }
+  if (rowsBox) {
+    rowsBox.querySelectorAll(".pihole-row").forEach(wirePiholeRow);
+    const addBtn = document.getElementById("pihole-add-btn");
+    if (addBtn) {
+      addBtn.addEventListener("click", () => {
+        const rows = rowsBox.querySelectorAll(".pihole-row");
+        const clone = rows[rows.length - 1].cloneNode(true);
+        clone.querySelectorAll("input").forEach((input) => {
+          if (input.type === "checkbox") input.checked = false;
+          else input.value = "";
+          if (input.name === "pihole_password") {
+            input.placeholder = "Not set";
+          }
+        });
+        rowsBox.appendChild(clone);
+        wirePiholeRow(clone);
+        renumberPiholeRows();
+        clone.querySelector('input[name="pihole_url"]').focus();
+      });
+    }
   }
 });
 

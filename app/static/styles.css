@@ -368,6 +368,8 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
 .mono-cell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mono-cell .mono{font-size:.9em}
 .dns-cell .badge{vertical-align:middle}
+.dns-per-pihole{display:flex;flex-direction:column;align-items:flex-start;
+  gap:.3rem}
 .dns-detail{color:var(--muted);font-size:.82rem;margin-top:.25rem;
   overflow-wrap:anywhere}
 .dns-detail .mono{color:var(--text);font-size:.92em}
@@ -382,6 +384,11 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
   border-radius:999px;padding:.08rem .55rem;overflow-wrap:anywhere}
 .record-form{align-items:end}
 .record-form-btn button{width:100%;justify-content:center}
+.pihole-row{border:1px solid var(--border);border-radius:var(--radius-s);
+  padding:.2rem 1rem 1rem;margin:0 0 1rem}
+.pihole-row legend{color:var(--muted);font-weight:650;padding:0 .4rem}
+.pihole-row .toolbar{margin-top:.8rem}
+.teleporter-form{margin-top:.7rem}
 
 /* --- responsive ------------------------------------------------------ */
 @media (max-width:980px){

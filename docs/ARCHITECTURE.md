@@ -80,6 +80,15 @@ Restore from History calls the same `save()`.
 Pi-hole changes are deliberately outside this pipeline: routes
 apply Caddy first, then DNS, and report both outcomes separately.
 
+Several Pi-holes may be configured (redundant DNS). Resolution
+order: the list saved in Settings (DB key `piholes`, JSON) wins,
+then legacy single-Pi-hole DB keys, then the environment
+(`PIHOLE_URL` + numbered `PIHOLE_2_URL` … `PIHOLE_8_URL`).
+Routes fan every DNS change out to all configured Pi-holes and
+aggregate per-host status (`present` only when the record is in
+every Pi-hole); one Pi-hole being down neither blocks the others
+nor the Caddy save. Teleporter downloads stay per-Pi-hole.
+
 ## Pi-hole client
 
 `PiholeClient` detects v6 vs v5 by probing (v5 fallback only on a

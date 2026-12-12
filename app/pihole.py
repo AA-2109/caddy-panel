@@ -83,6 +83,9 @@ __all__ = [
     "validate_ip",
     "normalize_base_url",
     "extract_hostnames",
+    "default_pihole_name",
+    "normalize_piholes",
+    "aggregate_dns_status",
 ]
 
 logger = logging.getLogger(__name__)
@@ -291,6 +294,68 @@ def normalize_base_url(base_url: str) -> str:
     while path.endswith("/admin") or path.endswith("/api"):
         path = path.rsplit("/", 1)[0].rstrip("/")
     return "%s://%s%s" % (parsed.scheme.lower(), netloc, path)
+
+
+def default_pihole_name(url: str, index: int = 0) -> str:
+    """Display name for a Pi-hole without an explicit one: its host."""
+    text = (url or "").strip()
+    if text and "://" not in text:
+        text = "http://" + text
+    host = urllib.parse.urlparse(text).hostname if text else None
+    return host or "Pi-hole %d" % (index + 1)
+
+
+def normalize_piholes(entries) -> List[dict]:
+    """Clean a configured Pi-hole list.
+
+    Entries are ``{name, url, password}`` dicts from the env, the
+    settings DB, or the Settings form. Blank-URL rows are dropped
+    (that is how a Pi-hole is removed), missing names default to
+    the URL host, and duplicate names get a ``(2)`` suffix so
+    status badges and messages stay unambiguous. Order is kept:
+    the first entry is the primary.
+    """
+    cleaned: List[dict] = []
+    seen: dict = {}
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        url = str(entry.get("url") or "").strip()
+        if not url:
+            continue
+        name = str(entry.get("name") or "").strip() or \
+            default_pihole_name(url, len(cleaned))
+        count = seen.get(name, 0) + 1
+        seen[name] = count
+        if count > 1:
+            name = "%s (%d)" % (name, count)
+        cleaned.append({
+            "name": name,
+            "url": url,
+            "password": str(entry.get("password") or ""),
+        })
+    return cleaned
+
+
+def aggregate_dns_status(statuses) -> str:
+    """Overall hostname status across several Pi-holes.
+
+    ``present`` requires the record in *every* Pi-hole — that is
+    the point of running several for redundancy. A record
+    pointing elsewhere anywhere wins over missing, missing wins
+    over unreachable, and present-plus-unreachable is ``unknown``
+    (redundancy cannot be confirmed).
+    """
+    values = [s for s in statuses if s]
+    if not values:
+        return "not configured"
+    if "elsewhere" in values:
+        return "elsewhere"
+    if "missing" in values:
+        return "missing"
+    if all(s == "present" for s in values):
+        return "present"
+    return "unknown"
 
 
 def extract_hostnames(addresses) -> List[str]:

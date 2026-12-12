@@ -87,12 +87,16 @@ panel's own site in the Caddyfile automatically.
   backups with diff summaries; restore goes through the same
   pipeline.
 - **Pi-hole integration** — Pi-hole v6 REST API (session auth) with
-  v5 API-token fallback. Adding/editing a site offers a
-  checked-by-default "Add to Pi-hole local DNS" option; removing a
-  site can remove its record; the Pi-hole page lists records with
-  manual add/delete and a test-connection button. Caddy saves never
-  fail because Pi-hole is down — DNS is applied after Caddy and
-  reported separately.
+  v5 API-token fallback. Configure **several Pi-holes** if you run
+  redundant DNS: records are created, fixed, and removed on all of
+  them, and a host counts as present only when it is in every
+  Pi-hole (per-Pi-hole status badges show where it is missing).
+  Adding/editing a site offers a checked-by-default "Add to Pi-hole
+  local DNS" option; removing a site can remove its record; the
+  Pi-hole page lists each Pi-hole's records with manual add/delete
+  and a test-connection button. Caddy saves never fail because a
+  Pi-hole is down — DNS is applied after Caddy and reported
+  separately, per Pi-hole.
 - **Backup downloads** — two separate archives:
   - *Caddy configuration* (`caddy-config-YYYYMMDD-HHMMSS.tar.gz`):
     current Caddyfile, backup history, adapted JSON config, and a
@@ -307,18 +311,32 @@ Notes:
 ## Pi-hole setup
 
 Set it up on the panel's **Settings** page (stored in the state DB)
-or via environment variables. You need:
+or via environment variables. You need, per Pi-hole:
 
 - Pi-hole URL, e.g. `http://192.168.1.2` or `https://pi.hole`
 - Pi-hole v6 admin password or app password (for v5, its API
   token). With an app password, config writes need
   `webserver.api.app_sudo=true` on the Pi-hole, or use the main
   admin password — the panel tells you this if it gets a 403.
-- The IP records should point to (default: the container's
-  `HOST_IP`).
+- Optionally a display name (defaults to the URL host); it labels
+  the per-Pi-hole status badges and messages.
+
+Plus the IP records should point to (default: the container's
+`HOST_IP`), shared by all Pi-holes.
+
+**Several Pi-holes (redundant DNS):** use **Add another Pi-hole**
+on the Settings page, or the numbered environment variables
+`PIHOLE_2_URL` / `PIHOLE_2_PASSWORD` / `PIHOLE_2_NAME` (up to
+`PIHOLE_8_*`). Every record change is applied to all configured
+Pi-holes; one being down is reported but does not stop the others
+or the Caddy save. A host shows as present only when its record
+exists in every Pi-hole. The Teleporter download on the Backup
+page is per Pi-hole, with the Pi-hole's name in the filename.
 
 Use **Test connection** on the Settings or Pi-hole page to verify.
-The password is never rendered back into pages.
+Passwords are never rendered back into pages. Settings saved in
+the panel override the environment; clearing every Pi-hole row
+and saving disables Pi-hole even if the env has one.
 
 ## Homelab domain & panel certificate
 
@@ -416,6 +434,8 @@ installed via `lxc/install.sh`):
 | `AUDIT_LOG` | `<project>/data/audit.log` | Save/backup/settings audit log |
 | `PIHOLE_URL` | — | Pi-hole base URL |
 | `PIHOLE_PASSWORD` | — | Pi-hole v6 password/app-password or v5 API token |
+| `PIHOLE_NAME` | URL host | Display name for status badges/messages |
+| `PIHOLE_2_URL` … `PIHOLE_8_URL` | — | Additional Pi-holes (redundant DNS), each with matching `PIHOLE_n_PASSWORD` / `PIHOLE_n_NAME` |
 | `PIHOLE_RECORD_IP` | `HOST_IP` | IP that DNS records point to |
 | `PIHOLE_TIMEOUT` | `5` | Pi-hole API timeout, seconds |
 | `HOMELAB_DOMAIN` | — (off) | Homelab suffix, e.g. `home.arpa`; also in Settings |

@@ -18,11 +18,15 @@
   <section class="card">
     <h2>Pi-hole Teleporter archive</h2>
     {% if pihole.configured %}
-    <p>Fetches the Teleporter export from <code>{{ pihole.url }}</code> and streams it to your browser unchanged, with a timestamped filename. The Teleporter archive contains your full Pi-hole configuration, which may include sensitive settings — store it like a credential.</p>
-    <form method="post" action="{{ url_for('backup_pihole') }}">
+    <p>Fetches the Teleporter export and streams it to your browser unchanged, with a timestamped filename. The Teleporter archive contains your full Pi-hole configuration, which may include sensitive settings — store it like a credential.</p>
+    {% for entry in pihole.entries %}
+    <form class="teleporter-form" method="post" action="{{ url_for('backup_pihole') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button type="submit">Download Pi-hole Teleporter archive</button>
+      <input type="hidden" name="pihole_index" value="{{ entry.index }}">
+      <button type="submit">Download Teleporter archive{% if pihole.entries|length > 1 %} — {{ entry.name }}{% endif %}</button>
+      <span class="small muted">{{ entry.url }}</span>
     </form>
+    {% endfor %}
     {% else %}
     <p class="muted">Pi-hole is not configured yet. Add it in <a href="{{ url_for('settings_page') }}">Settings</a> first.</p>
     {% endif %}
