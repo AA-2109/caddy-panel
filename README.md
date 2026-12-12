@@ -23,7 +23,6 @@ export, as two separate files.
 ![Configuration history](docs/history.png)
 ![Settings](docs/settings.png)
 ![Homelab domain settings](docs/settings-homelab.png)
-![Dashboard on mobile](docs/dashboard-mobile.png)
 
 ## Features
 
