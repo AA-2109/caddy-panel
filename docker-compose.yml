@@ -1,0 +1,90 @@
+# Caddy Panel next to the Caddy you already run.
+#
+# This file contains ONLY the panel. The intended use is to add
+# this service to your existing Caddy compose project, so the
+# panel shares Caddy's network and config volume. Two things must
+# line up with your setup (adjust the names below):
+#
+#   1. The caddy_config volume is the same volume (or bind mount)
+#      your Caddy container mounts at /etc/caddy. The panel needs
+#      write access to that directory.
+#   2. CADDY_ADMIN_URL reaches Caddy's admin API over the shared
+#      Docker network. That requires one line in your Caddyfile's
+#      global options block:
+#
+#          {
+#              admin 0.0.0.0:2019
+#          }
+#
+#      The admin API has NO authentication. On a private Docker
+#      network that is fine; never publish port 2019 on the host.
+#
+# Then: docker compose up -d --build
+#       docker compose logs caddy-panel   # initial password
+# Open https://<host>:8443 and log in.
+
+services:
+  caddy-panel:
+    build: .
+    image: caddy-panel:latest
+    container_name: caddy-panel
+    restart: unless-stopped
+    ports:
+      - "8443:8443" # panel UI (HTTPS, self-signed)
+    environment:
+      # Your Caddy container's name/service on the shared network:
+      CADDY_ADMIN_URL: "http://caddy:2019"
+      # Where the managed panel site (Settings -> Homelab domain)
+      # reverse-proxies to: this container, by name.
+      PANEL_UPSTREAM: "https://caddy-panel:8443"
+      # Optional: set your own secrets. If omitted, they are
+      # generated on first start, printed to the container log,
+      # and persisted in the panel_state volume.
+      # ADMIN_PASSWORD: "change-me-at-least-12-chars"
+      # SECRET_KEY: "change-me-at-least-16-chars"
+      # LAN IP of the Docker host: panel certificate SAN and the
+      # default IP Pi-hole DNS records point to.
+      # HOST_IP: "192.168.1.10"
+      # Homelab domain suffix and panel hostname label, e.g. the
+      # panel becomes caddy-panel.home.arpa. Also in Settings.
+      # HOMELAB_DOMAIN: "home.arpa"
+      # PANEL_HOSTNAME: "caddy-panel"
+      # Pi-hole integration (optional):
+      # PIHOLE_URL: "http://192.168.1.2"
+      # PIHOLE_PASSWORD: ""
+    volumes:
+      # Shared with your Caddy container: same volume it mounts
+      # at /etc/caddy. If your Caddy uses a bind mount instead,
+      # mirror it here, e.g. ./caddy:/etc/caddy
+      - caddy_config:/etc/caddy
+      # Panel state, backups, and the panel TLS certificate.
+      - panel_state:/var/lib/caddy-panel
+      # Optional, for the certificate-inclusive backup archive:
+      # your Caddy data volume, read-only.
+      # - caddy_data:/caddy-data:ro
+    # Same network as your Caddy container. If you add this
+    # service to Caddy's compose project, the default network is
+    # already shared and this block can go.
+    networks:
+      - caddy
+
+volumes:
+  # Your existing Caddy config volume. The name must match what
+  # your Caddy project created (usually <project>_caddy_config);
+  # check with `docker volume ls`. If you instead add this
+  # service to Caddy's compose file, delete this block and use
+  # the volume name already declared there.
+  caddy_config:
+    external: true
+    # name: caddy_caddy_config
+  panel_state:
+  # caddy_data:
+  #   external: true
+  #   name: caddy_caddy_data
+
+networks:
+  # Your Caddy container's network, same deal: real name is
+  # usually <project>_default (`docker network ls`).
+  caddy:
+    external: true
+    # name: caddy_default

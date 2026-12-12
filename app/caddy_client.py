@@ -1,8 +1,11 @@
 """Client for the Caddy binary and the Caddy admin API.
 
-The admin API is assumed to be localhost-only (Caddy's default);
-this panel never exposes it, it only talks to it from the same
-container/host.
+The admin API has no authentication, so it must stay unreachable
+from untrusted networks: localhost (Caddy's default, LXC install)
+or a private Docker network shared only with the panel container
+(panel-only Docker image). This panel never exposes it; it only
+talks to it. With an empty caddy_bin there is no local binary and
+validation goes through the admin API of the real Caddy.
 """
 import json
 import os
@@ -233,33 +236,53 @@ class CaddyClient:
                     (f"line {e['line']}: " if e["line"] else "")
                     + e["message"] for e in errors),
                 errors=errors, warnings=lints)
-        try:
-            return AdaptResult(self._adapt_with_binary(text), "binary",
-                               warnings=lints)
-        except AdaptUnavailable as binary_error:
+        # An empty caddy_bin means "no local binary by design"
+        # (panel-only Docker image): the real Caddy validates via
+        # its admin API, plugins included, and that is not a
+        # warning-worthy fallback. A configured-but-missing binary
+        # still warns, as before.
+        fallback_note = None
+        if self.caddy_bin:
             try:
                 return AdaptResult(
-                    self._adapt_with_admin_api(text), "admin-api",
-                    warnings=lints + [{
-                        "line": None, "column": None, "fix": None,
-                        "message": str(binary_error) +
-                        "; adapted via the admin API instead"}])
-            except AdminUnreachable:
-                return AdaptResult(
-                    None, "parser-only",
-                    warnings=lints + [{
-                        "line": None, "column": None, "fix": None,
-                        "message":
-                        "caddy binary not found and admin API "
-                        "unreachable: validated with the built-in "
-                        "parser only, Caddy itself has not checked "
-                        "this configuration"}])
+                    self._adapt_with_binary(text), "binary",
+                    warnings=lints)
+            except AdaptUnavailable as binary_error:
+                fallback_note = (
+                    str(binary_error)
+                    + "; adapted via the admin API instead")
             except ValidationError as exc:
                 exc.warnings = lints + exc.warnings
                 raise
+        try:
+            result = AdaptResult(
+                self._adapt_with_admin_api(text), "admin-api",
+                warnings=lints)
+        except AdminUnreachable:
+            if self.caddy_bin:
+                message = (
+                    "caddy binary not found and admin API "
+                    "unreachable: validated with the built-in "
+                    "parser only, Caddy itself has not checked "
+                    "this configuration")
+            else:
+                message = (
+                    "admin API unreachable: validated with the "
+                    "built-in parser only, Caddy itself has not "
+                    "checked this configuration")
+            return AdaptResult(
+                None, "parser-only",
+                warnings=lints + [{
+                    "line": None, "column": None, "fix": None,
+                    "message": message}])
         except ValidationError as exc:
             exc.warnings = lints + exc.warnings
             raise
+        if fallback_note:
+            result.warnings = lints + [{
+                "line": None, "column": None, "fix": None,
+                "message": fallback_note}]
+        return result
 
     def load(self, text, adapted_json=None):
         """POST /load; raises AdminUnreachable or ReloadRejected."""
@@ -275,6 +298,9 @@ class CaddyClient:
         """Fallback reload via `caddy reload`; raises CaddyError."""
         path = self.binary_path()
         if not path:
+            if not self.caddy_bin:
+                raise AdaptUnavailable(
+                    "no caddy binary configured (CADDY_BIN is empty)")
             raise AdaptUnavailable(
                 f"caddy binary {self.caddy_bin!r} not found")
         command = [path, "reload", "--config", config_path,

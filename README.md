@@ -1,7 +1,8 @@
 # Caddy Panel
 
 A small web admin UI for a [Caddy](https://caddyserver.com) reverse
-proxy, designed to run inside the same LXC container as Caddy. It
+proxy. It runs next to the Caddy you already have: in the same LXC
+container, or as a small panel-only Docker container. It
 shows the current configuration, lets you edit it — structured form
 editor with **every** Caddyfile option listed, or raw text with a
 searchable directive reference — and saves safely: validate first,
@@ -199,6 +200,77 @@ systemd unit additionally restricts writes to `/etc/caddy` and
 > authenticated front door. If you moved the admin endpoint, set
 > `CADDY_ADMIN_URL` in the env file.
 
+## Run with Docker
+
+The Docker image contains **only the panel** — it manages the
+Caddy you already run and does not replace it. The panel needs
+two things from your existing setup:
+
+1. **Write access to your Caddyfile's directory**, mounted at
+   `/etc/caddy` in the panel container: the same volume or bind
+   mount your Caddy container uses.
+2. **Reachability of Caddy's admin API** over a shared Docker
+   network. Add one line to your Caddyfile's global options
+   block so the API listens beyond Caddy's own localhost:
+
+   ```
+   {
+       admin 0.0.0.0:2019
+   }
+   ```
+
+   The admin API has **no authentication**. On a private Docker
+   network shared only with the panel that is fine; **never
+   publish port 2019 on the host**. The panel is the
+   authenticated front door. (If your Caddy runs on the host
+   instead of in Docker, `network_mode: host` on the panel
+   service plus the default `CADDY_ADMIN_URL` also works.)
+
+[`docker-compose.yml`](docker-compose.yml) contains just the
+panel service. Either add it to your existing Caddy compose
+project (then the shared network and config volume names
+already line up), or keep it standalone and set the external
+volume/network names in the file to your Caddy project's real
+ones (`docker volume ls`, `docker network ls`). Then:
+
+```bash
+git clone https://github.com/AA-2109/caddy-panel.git
+cd caddy-panel
+docker compose up -d --build
+docker compose logs caddy-panel   # initial admin password
+```
+
+Open `https://<host>:8443`, accept the self-signed certificate
+warning (verify the SHA-256 fingerprint shown on the dashboard
+after login, and printed in the container log), and log in with
+the generated initial admin password. Change it in Settings;
+the initial-password file is then deleted automatically. If you
+prefer your own secrets, set `ADMIN_PASSWORD` and `SECRET_KEY`
+in `docker-compose.yml` before the first start — provided
+values always win over generated ones. All other variables from
+the [Configuration](#configuration) table work the same way;
+set `HOST_IP` to the Docker host's LAN IP so the panel
+certificate and Pi-hole DNS records point at the right address.
+
+Notes:
+
+- Validation goes through your Caddy's admin API, so it checks
+  against your server's real version and plugins. There is no
+  bundled Caddy binary. The dashboard Caddy version shows
+  "unknown" in this mode (the admin API does not report it).
+- The managed panel site (Settings → Homelab domain)
+  reverse-proxies to `PANEL_UPSTREAM`, preset in the compose
+  file to `https://caddy-panel:8443`.
+- Panel state, backups, and its TLS certificate live in the
+  `panel_state` volume. Your Caddyfile is never overwritten by
+  the entrypoint; a minimal one is seeded only if the shared
+  directory has none.
+- For the certificate-inclusive backup archive, optionally
+  mount your Caddy data volume read-only at `/caddy-data` (see
+  the commented lines in `docker-compose.yml`).
+- To update: `git pull`, then `docker compose up -d --build`.
+  Volumes, secrets, settings, and your Caddyfile are preserved.
+
 ## How editing, saving, and rollback work
 
 1. You edit in the structured or raw editor and press Save.
@@ -334,8 +406,8 @@ installed via `lxc/install.sh`):
 | `HOST_IP` | detected | Container IP; TLS SAN + default DNS record IP |
 | `CONTAINER_PORT` / `APP_PORT` | `8443` | HTTPS port the panel listens on (`APP_PORT` wins if both are set) |
 | `CADDYFILE_PATH` | `/etc/caddy/Caddyfile` | Caddyfile to manage |
-| `CADDY_ADMIN_URL` | `http://127.0.0.1:2019` | Caddy admin API (keep localhost!) |
-| `CADDY_BIN` | `caddy` | Caddy binary for adapt/reload fallback |
+| `CADDY_ADMIN_URL` | `http://127.0.0.1:2019` | Caddy admin API (keep it on localhost or a private Docker network — never publish it) |
+| `CADDY_BIN` | `caddy` | Caddy binary for adapt/reload fallback; empty = no local binary, validate via the admin API only (Docker image default) |
 | `BACKUP_DIR` | `<project>/data/backups` | Timestamped Caddyfile backups |
 | `BACKUP_KEEP` | `20` | Backups to retain (1–500); initial default — the Settings → Backups to keep value overrides it once saved |
 | `STATE_DB` | `<project>/data/state.sqlite3` | Sessions/lockouts/settings |
@@ -348,6 +420,7 @@ installed via `lxc/install.sh`):
 | `PIHOLE_TIMEOUT` | `5` | Pi-hole API timeout, seconds |
 | `HOMELAB_DOMAIN` | — (off) | Homelab suffix, e.g. `home.arpa`; also in Settings |
 | `PANEL_HOSTNAME` | container hostname | Panel hostname label for cert SAN/FQDN |
+| `PANEL_UPSTREAM` | `https://127.0.0.1:<panel port>` | Upstream the managed panel site reverse-proxies to; set when Caddy runs elsewhere (e.g. `https://caddy-panel:8443` in Docker) |
 | `RESET_ADMIN_PASSWORD` | — | One-shot recovery: `1` clears the panel-changed password (see below) |
 
 Pi-hole settings saved on the Settings page override the env values.

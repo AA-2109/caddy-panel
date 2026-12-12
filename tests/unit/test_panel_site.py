@@ -134,3 +134,38 @@ def test_status_states():
 def test_unparseable_raises():
     with pytest.raises(Exception):
         plan_panel_site("app.home.arpa {\n", FQDN, 8443)
+
+
+def test_render_block_with_explicit_upstream():
+    # Panel-only Docker: Caddy is in another container, so the
+    # managed site must proxy to the panel container by name,
+    # not to Caddy's own 127.0.0.1.
+    block = render_panel_site(FQDN, 8443, "https://caddy-panel:8443")
+    assert "reverse_proxy https://caddy-panel:8443 {" in block
+    assert "127.0.0.1" not in block
+
+
+def test_effective_upstream_defaults_to_localhost():
+    assert panel_site.effective_upstream(8443) == \
+        "https://127.0.0.1:8443"
+    assert panel_site.effective_upstream(8443, "  ") == \
+        "https://127.0.0.1:8443"
+    assert panel_site.effective_upstream(
+        8443, " https://caddy-panel:8443 ") == \
+        "https://caddy-panel:8443"
+
+
+def test_plan_with_upstream_create_and_unchanged():
+    plan = plan_panel_site(BASE, FQDN, 8443,
+                           "https://caddy-panel:8443")
+    assert plan.action == "created"
+    assert "reverse_proxy https://caddy-panel:8443 {" \
+        in plan.candidate
+    again = plan_panel_site(plan.candidate, FQDN, 8443,
+                            "https://caddy-panel:8443")
+    assert again.action == "unchanged"
+    # Switching back to the co-located default regenerates.
+    local = plan_panel_site(plan.candidate, FQDN, 8443)
+    assert local.action == "updated"
+    assert "reverse_proxy https://127.0.0.1:8443 {" \
+        in local.candidate

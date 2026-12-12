@@ -90,6 +90,11 @@ class AppConfig:
     audit_log: str
     homelab_domain: str = ""
     panel_hostname: str = ""
+    # Upstream the managed panel site reverse-proxies to. Empty =
+    # https://127.0.0.1:<panel port> (panel and Caddy on the same
+    # host/container). Set it when Caddy runs elsewhere, e.g.
+    # https://caddy-panel:8443 for the panel-only Docker image.
+    panel_upstream: str = ""
     reset_admin_password: bool = False
 
     @classmethod
@@ -106,7 +111,7 @@ class AppConfig:
                 "CADDYFILE_PATH", "/etc/caddy/Caddyfile"),
             "caddy_admin_url": os.getenv(
                 "CADDY_ADMIN_URL", "http://127.0.0.1:2019").rstrip("/"),
-            "caddy_bin": os.getenv("CADDY_BIN", "caddy"),
+            "caddy_bin": os.getenv("CADDY_BIN", "caddy").strip(),
             "backup_dir": os.getenv(
                 "BACKUP_DIR", os.path.join(DATA_DIR, "backups")),
             "backup_keep": resolve_backup_keep(
@@ -132,6 +137,7 @@ class AppConfig:
             # <panel_hostname>.<domain>. Empty = feature off.
             "homelab_domain": os.getenv("HOMELAB_DOMAIN", "").strip(),
             "panel_hostname": os.getenv("PANEL_HOSTNAME", "").strip(),
+            "panel_upstream": os.getenv("PANEL_UPSTREAM", "").strip(),
             "reset_admin_password": os.getenv(
                 "RESET_ADMIN_PASSWORD", "").strip() in ("1", "true"),
         }

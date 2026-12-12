@@ -82,7 +82,7 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
                     "label": "Caddyfile cannot be read",
                     "detail": str(exc)}
         return panel_site.panel_site_status(
-            text, fqdn, cfg.app_port)
+            text, fqdn, cfg.app_port, cfg.panel_upstream)
 
     def cert_status():
         values = homelab_settings()
@@ -258,7 +258,7 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         try:
             current, _exists = service.read_current()
             plan = panel_site.plan_panel_site(
-                current, fqdn, cfg.app_port)
+                current, fqdn, cfg.app_port, cfg.panel_upstream)
         except (SaveError, ParseError) as exc:
             flash(f"Caddyfile not updated: {exc}", "error")
             backup_mod.audit(
@@ -303,8 +303,8 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             verb = "created" if plan.action == "created" \
                 else "updated"
             flash(f"Caddyfile {verb}: managed panel site {fqdn} "
-                  f"reverse-proxies to https://127.0.0.1:"
-                  f"{cfg.app_port} "
+                  f"reverse-proxies to "
+                  f"{panel_site.effective_upstream(cfg.app_port, cfg.panel_upstream)} "
                   + ("and Caddy was reloaded."
                      if result.reloaded else
                      "(saved, but Caddy was not reloaded — "

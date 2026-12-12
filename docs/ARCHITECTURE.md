@@ -2,7 +2,9 @@
 
 Caddy Panel is a small Flask app (vanilla JS frontend, no build
 step) that manages one Caddyfile on disk and reloads Caddy through
-its admin API. It runs in the same LXC container as Caddy.
+its admin API. It runs next to Caddy: in the same LXC container,
+or as a panel-only Docker container sharing Caddy's config
+volume and private network.
 
 ## Modules (`app/`)
 
@@ -109,6 +111,21 @@ mode 0600. Downloads are POST+CSRF and audit-logged.
 (`ProtectSystem=strict`, `ReadWritePaths=/etc/caddy
 /var/lib/caddy-panel`). Caddy itself is installed only with
 `--with-caddy`, from Caddy's official apt repository.
+
+The Docker image (`Dockerfile`, `docker/entrypoint.sh`,
+`docker-compose.yml`) is panel-only: it manages an existing
+Caddy through a shared config volume (Caddyfile directory,
+write access for atomic replace) and the admin API over a
+private Docker network (`admin 0.0.0.0:2019` in the global
+options, port never published). There is no bundled Caddy
+binary (`CADDY_BIN` empty): validation goes through the real
+server's admin API so version/plugins always match, and the
+managed panel site upstream is configurable via
+`PANEL_UPSTREAM` (default `https://127.0.0.1:<port>` for the
+co-located LXC case). The entrypoint seeds a minimal Caddyfile
+only into an empty shared directory, generates and persists
+`ADMIN_PASSWORD`/`SECRET_KEY` in the state volume when they are
+not provided, and execs the panel as the `caddypanel` user.
 
 The installer records pre-install user/group and Caddyfile
 metadata once in `/etc/caddy-panel/installer-state`.

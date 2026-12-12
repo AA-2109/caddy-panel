@@ -171,3 +171,70 @@ def test_empty_block_serializes_with_braces():
     out = apply_model(original, model)
     assert "reverse_proxy localhost:8080 {" in out
     assert out.count("}") == 2
+
+
+class _FakeResponse:
+    def __init__(self, body=b"{}"):
+        self.status = 200
+        self._body = body
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_adapt_empty_binary_uses_admin_api_without_warning():
+    # Panel-only Docker image: no local binary by design, the
+    # real Caddy validates via its admin API. That is the normal
+    # path, not a fallback worth warning about on every save.
+    seen = {}
+
+    def fake_urlopen(request, timeout=None):
+        seen["url"] = request.full_url
+        return _FakeResponse(b'{"apps": {}}')
+
+    client = CaddyClient(admin_url="http://caddy:2019",
+                         caddy_bin="", urlopen=fake_urlopen)
+    result = client.adapt("a.lan {\n\treverse_proxy x:1\n}\n")
+    assert result.method == "admin-api"
+    assert result.adapted_json == b'{"apps": {}}'
+    assert result.warnings == []
+    assert seen["url"] == "http://caddy:2019/adapt"
+    assert client.version() is None
+    assert client.binary_path() is None
+
+
+def test_adapt_empty_binary_unreachable_api_is_parser_only():
+    import urllib.error
+
+    def refusing_urlopen(request, timeout=None):
+        raise urllib.error.URLError("connection refused")
+
+    client = CaddyClient(admin_url="http://caddy:2019",
+                         caddy_bin="", urlopen=refusing_urlopen)
+    result = client.adapt("a.lan {\n\treverse_proxy x:1\n}\n")
+    assert result.method == "parser-only"
+    assert result.adapted_json is None
+    messages = [w["message"] for w in result.warnings]
+    assert any("admin API unreachable" in m for m in messages)
+    assert not any("binary not found" in m for m in messages)
+
+
+def test_adapt_missing_configured_binary_still_warns():
+    # A configured-but-missing binary (broken LXC install) keeps
+    # the explicit fallback warning.
+    def fake_urlopen(request, timeout=None):
+        return _FakeResponse(b"{}")
+
+    client = CaddyClient(caddy_bin="/nonexistent/caddy",
+                         urlopen=fake_urlopen)
+    result = client.adapt("a.lan {\n\treverse_proxy x:1\n}\n")
+    assert result.method == "admin-api"
+    messages = [w["message"] for w in result.warnings]
+    assert any("adapted via the admin API instead" in m
+               for m in messages)

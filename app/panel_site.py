@@ -16,6 +16,11 @@ only on the panel's own self-signed port:
         }
     }
 
+The upstream defaults to the panel on the same host/container
+(``https://127.0.0.1:<port>``); ``PANEL_UPSTREAM`` overrides it
+when Caddy runs elsewhere, e.g. ``https://caddy-panel:8443``
+for the panel-only Docker image.
+
 Rules (deliberately conservative):
   - The managed comment marker identifies the block.  Only a marked
     block is ever replaced/regenerated.
@@ -35,13 +40,18 @@ from pihole import extract_hostnames
 MARKER = "Managed by Caddy Panel — panel address"
 
 
-def render_panel_site(fqdn, port):
+def effective_upstream(port, upstream=""):
+    """Managed-site upstream: explicit PANEL_UPSTREAM wins."""
+    return (upstream or "").strip() or f"https://127.0.0.1:{int(port)}"
+
+
+def render_panel_site(fqdn, port, upstream=""):
     """The canonical managed block (comment + site), tab-indented."""
     return (
         f"# {MARKER} (updated from Settings → Homelab domain; "
         "edits here are overwritten)\n"
         f"{fqdn} {{\n"
-        f"\treverse_proxy https://127.0.0.1:{int(port)} {{\n"
+        f"\treverse_proxy {effective_upstream(port, upstream)} {{\n"
         "\t\ttransport http {\n"
         "\t\t\ttls_insecure_skip_verify\n"
         "\t\t}\n"
@@ -112,7 +122,7 @@ def _conflict_site(children, managed_indexes, fqdn):
     return None
 
 
-def plan_panel_site(text, fqdn, port):
+def plan_panel_site(text, fqdn, port, upstream=""):
     """Plan the upsert.  Raises ParseError on an unparseable file."""
     fqdn = (fqdn or "").strip().lower()
     document = parse(text or "")
@@ -145,7 +155,7 @@ def plan_panel_site(text, fqdn, port):
                     "modified",
             managed_hostnames=managed_hostnames)
 
-    generated = render_panel_site(fqdn, port)
+    generated = render_panel_site(fqdn, port, upstream)
     if not entries:
         candidate = text or ""
         if candidate and not candidate.endswith("\n"):
@@ -192,7 +202,7 @@ def plan_panel_site(text, fqdn, port):
         managed_hostnames=managed_hostnames)
 
 
-def panel_site_status(text, fqdn, port):
+def panel_site_status(text, fqdn, port, upstream=""):
     """Status for the Settings homelab card; never raises.
 
     state: present | missing | conflict | left-in-place | off |
@@ -202,7 +212,7 @@ def panel_site_status(text, fqdn, port):
     """
     fqdn = (fqdn or "").strip().lower()
     try:
-        plan = plan_panel_site(text, fqdn, port)
+        plan = plan_panel_site(text, fqdn, port, upstream)
     except ParseError as exc:
         return {"state": "error", "fqdn": fqdn,
                 "label": "Caddyfile cannot be parsed",
