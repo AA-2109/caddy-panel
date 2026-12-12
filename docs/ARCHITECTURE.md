@@ -1,0 +1,103 @@
+# Architecture
+
+Caddy Panel is a small Flask app (vanilla JS frontend, no build
+step) that manages one Caddyfile on disk and reloads Caddy through
+its admin API. It runs in the same LXC container as Caddy.
+
+## Modules (`app/`)
+
+| Module | Responsibility |
+|---|---|
+| `app.py` | App factory, lazy WSGI proxy for `gunicorn app:app` |
+| `routes.py` | Pages + JSON API; Pi-hole settings resolution; save/DNS orchestration |
+| `settings.py` | `AppConfig.from_env()` — all configuration |
+| `state.py` | SQLite (WAL): sessions, login failures/lockouts, panel settings |
+| `auth.py` | Secret validation, login lockout, server-side sessions, CSRF, security headers, cert fingerprint |
+| `caddyfile.py` | Lossless-enough Caddyfile parser/serializer + structured-model apply |
+| `catalog.py` | Directive catalog data (464 entries) driving both editors |
+| `caddy_client.py` | Caddy binary (`adapt`/`reload`/`version`) + admin API (`/config/`, `/load`, `/adapt`) |
+| `config_service.py` | Safe save pipeline: validate → backup → atomic write → reload → rollback; history |
+| `pihole.py` | Pi-hole v6/v5 local-DNS + Teleporter client (stdlib `urllib` only) |
+| `backup.py` | Caddy archive building, Teleporter filename, audit log |
+| `starting_script.sh` | Generates panel TLS cert if missing; single source of gunicorn flags |
+
+## Parser and round-trip safety
+
+Every parsed node (global options, snippet, site, directive,
+matcher, trivia/comment) keeps its exact raw source text. The
+structured editor edits a JSON model of that tree; when applying,
+nodes whose signature, children, order, and depth are unchanged
+serialize from raw text verbatim. Only changed nodes (and their
+ancestors' header lines) are regenerated with tab indentation.
+Unknown/plugin directives, comments, blank lines, env placeholders
+(`{$VAR}`), quoted/backtick args, heredocs, and line continuations
+therefore survive a structured save untouched. This is unit-tested
+with realistic Caddyfiles, including a full unchanged-model
+round-trip that must be byte-identical.
+
+## Directive catalog
+
+`catalog.py` is pure data: each entry has name, scope (`global`,
+`site`, `matcher`, or dotted subdirective scopes like
+`site.reverse_proxy.transport`), group, one-line description,
+argument specs (required/placeholder/help/repeatable),
+subdirectives, and a template/example. The structured editor's
+add-menus and argument fields and the raw editor's reference panel
+are both rendered from it — one source of truth. A `CHECKLIST` in
+the same file is asserted complete by unit tests, so removing a
+directive from the catalog fails the suite.
+
+## Save pipeline
+
+`ConfigService.save()` runs under a thread lock + `flock`:
+
+1. Reject empty candidates; ensure trailing newline.
+2. Validate/adapt first (`caddy adapt` → admin `POST /adapt` →
+   own parser with warning). Failure touches nothing.
+3. No-change saves return without reloading.
+4. Timestamped backup of the current file; prune to `BACKUP_KEEP`.
+5. Atomic write (temp file in the Caddyfile directory, fsync,
+   preserve mode, `os.replace`, fsync directory).
+6. Reload via admin API `POST /load` (adapted JSON, or Caddyfile
+   text when no JSON); on unreachable API, `caddy reload`; if both
+   are unavailable, save succeeds with an explicit "NOT reloaded"
+   warning.
+7. On reload rejection: restore the previous file, reload it, and
+   raise with Caddy's exact error plus the rollback outcome.
+
+Restore from History calls the same `save()`.
+
+Pi-hole changes are deliberately outside this pipeline: routes
+apply Caddy first, then DNS, and report both outcomes separately.
+
+## Pi-hole client
+
+`PiholeClient` detects v6 vs v5 by probing (v5 fallback only on a
+v6 404, so a wrong v6 password is never masked). v6 uses
+`POST /api/auth` session auth (`X-FTL-SID`/`sid` headers, one
+re-auth retry on 401) and config-array endpoints for
+`dns.hosts`/`dns.cnameRecords`; v5 uses
+`/admin/api.php?customdns/customcname` with the API token.
+Teleporter export: v6 `GET /api/teleporter`, v5
+`teleporter.php`. All public methods return result objects with
+human messages scrubbed of secrets; empty/HTML/JSON error bodies
+are never returned as a successful archive. Transport is injectable
+for tests.
+
+## Backup archives
+
+`backup.build_caddy_archive()` builds a `.tar.gz` in memory:
+`Caddyfile`, `backups/<name>` history, `adapted.json` when
+obtainable, `manifest.json` (timestamp, Caddy version, file list,
+private-key flag, warnings). Certificates/ACME data under
+`CADDY_DATA_DIR` are walked only when explicitly requested, stored
+mode 0600. Downloads are POST+CSRF and audit-logged.
+
+## Deployment
+
+`lxc/install.sh` (idempotent) installs into `/opt/caddy-panel`
+(venv + app), state in `/var/lib/caddy-panel`, secrets in
+`/etc/caddy-panel/caddy-panel.env`, hardened systemd unit
+(`ProtectSystem=strict`, `ReadWritePaths=/etc/caddy
+/var/lib/caddy-panel`). Caddy itself is installed only with
+`--with-caddy`, from Caddy's official apt repository.

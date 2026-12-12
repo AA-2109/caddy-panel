@@ -1,0 +1,209 @@
+# Caddy Panel
+
+A small web admin UI for a [Caddy](https://caddyserver.com) reverse
+proxy, designed to run inside the same LXC container as Caddy. It
+shows the current configuration, lets you edit it — structured form
+editor with **every** Caddyfile option listed, or raw text with a
+searchable directive reference — and saves safely: validate first,
+back up, atomic replace, reload via Caddy's admin API, roll back on
+any rejection.
+
+It can also manage **Pi-hole local DNS records** for your site
+hostnames (so `app.home.lan` resolves on your LAN), and download
+**backups**: a Caddy configuration archive and Pi-hole's Teleporter
+export, as two separate files.
+
+## Features
+
+- **Dashboard** — parsed site blocks (addresses, directives,
+  upstreams), global options, snippets, Caddy status/version via the
+  admin API, Caddyfile path/mtime, backup count, per-host Pi-hole
+  DNS status with one-click add/fix, panel TLS fingerprint.
+- **Structured editor** — add/remove/reorder site blocks, snippets,
+  global options, directives, subdirectives, and matchers. Every
+  option comes from a built-in catalog (464 entries: 31 global
+  options, 39 site directives, 15 matchers, 379 nested
+  subdirectives) with a one-line description and argument fields, so
+  you never have to guess what exists. Unknown directives, comments,
+  and formatting the editor doesn't understand are preserved
+  verbatim — unchanged nodes keep their exact original source text.
+- **Raw editor** — full Caddyfile text with the same catalog as a
+  grouped, searchable, click-to-insert reference panel, plus a
+  Validate button.
+- **Safe save pipeline** — see below. History page lists timestamped
+  backups with diff summaries; restore goes through the same
+  pipeline.
+- **Pi-hole integration** — Pi-hole v6 REST API (session auth) with
+  v5 API-token fallback. Adding/editing a site offers a
+  checked-by-default "Add to Pi-hole local DNS" option; removing a
+  site can remove its record; the Pi-hole page lists records with
+  manual add/delete and a test-connection button. Caddy saves never
+  fail because Pi-hole is down — DNS is applied after Caddy and
+  reported separately.
+- **Backup downloads** — two separate archives:
+  - *Caddy configuration* (`caddy-config-YYYYMMDD-HHMMSS.tar.gz`):
+    current Caddyfile, backup history, adapted JSON config, and a
+    manifest. TLS certificates/private keys and ACME account data
+    are included **only** if you tick the explicit checkbox — the
+    archive then contains private keys, treat it accordingly.
+  - *Pi-hole Teleporter* export, fetched from your Pi-hole
+    (v6 `GET /api/teleporter`, v5 `teleporter.php`), saved with a
+    timestamped filename preserving Pi-hole's format. It contains
+    your Pi-hole configuration, which can include sensitive
+    settings (password hash, upstreams) — store it safely.
+- **Auth** — single admin password from the environment, login
+  lockout (5 failures → 15 minutes per IP), server-side sessions in
+  SQLite, CSRF on every POST, security headers/CSP, HTTPS with a
+  self-signed certificate generated on first start.
+
+## Install in an LXC container
+
+You need a Debian/Ubuntu container with systemd. Caddy should
+already run in it (Caddyfile at `/etc/caddy/Caddyfile`, admin API on
+the default `http://127.0.0.1:2019`); if it doesn't, pass
+`--with-caddy` and the installer adds Caddy from its official apt
+repository.
+
+```bash
+# inside the container, as root, from the project directory:
+bash lxc/install.sh              # Caddy already installed
+bash lxc/install.sh --with-caddy # also install Caddy
+```
+
+The installer is idempotent: re-running upgrades the app and keeps
+secrets, state, backups, and your Caddyfile. It creates a
+`caddypanel` system user, a venv under `/opt/caddy-panel`, state
+under `/var/lib/caddy-panel`, a generated-secrets env file at
+`/etc/caddy-panel/caddy-panel.env`, and a hardened systemd unit. It
+prints the URL and the initial admin password (also saved to
+`/root/INITIAL_ADMIN_PASSWORD`).
+
+Open `https://<container-ip>:8443`, accept the self-signed
+certificate warning (verify the SHA-256 fingerprint shown on the
+dashboard after login, and printed in the service log), and log in.
+
+Uninstall with `bash lxc/uninstall.sh` (keeps config/state/backups)
+or `bash lxc/uninstall.sh --purge`. Caddy and the Caddyfile are
+never touched.
+
+### Permission model
+
+The panel replaces the Caddyfile atomically (temp file + rename in
+the same directory), so its user needs write access to the
+Caddyfile's directory. The installer makes `/etc/caddy`
+group-writable by `caddypanel` (mode 2775), the Caddyfile owned by
+`caddypanel` (group `caddy` when present, mode 664), and adds
+`caddypanel` to the `caddy` group so the optional
+certificate-inclusive backup can read Caddy's data directory. The
+systemd unit additionally restricts writes to `/etc/caddy` and
+`/var/lib/caddy-panel` via `ReadWritePaths` + `ProtectSystem=strict`.
+
+> **Admin API assumption:** the panel talks to Caddy's admin API at
+> `http://127.0.0.1:2019` by default. That API has **no
+> authentication** — it must stay bound to localhost (Caddy's
+> default). Never expose it on the LAN; the panel is the
+> authenticated front door. If you moved the admin endpoint, set
+> `CADDY_ADMIN_URL` in the env file.
+
+## How editing, saving, and rollback work
+
+1. You edit in the structured or raw editor and press Save.
+2. The candidate config is validated **before** anything is touched:
+   `caddy adapt --config <tmp> --adapter caddyfile` when the Caddy
+   binary is available; otherwise the admin API's `POST /adapt`;
+   otherwise the panel's own parser, with a clear warning in the UI.
+   A validation failure shows Caddy's exact error and changes
+   nothing.
+3. On success the current Caddyfile is copied to a timestamped
+   backup (last `BACKUP_KEEP`, default 20, are kept), the new file
+   is written atomically, and Caddy is reloaded via the admin API
+   (`POST /load` with the adapted JSON). If the admin API is
+   unreachable, it falls back to `caddy reload --config …`. If Caddy
+   is not running at all, the file is still saved and the UI warns
+   clearly that it was **not** reloaded.
+4. If Caddy rejects the reload, the previous file is restored and
+   reloaded, and the exact rejection error is shown.
+5. Pi-hole DNS changes (if requested) are applied only after the
+   Caddy save succeeds, and reported separately. A Pi-hole outage
+   never blocks or rolls back a Caddy save.
+
+## Pi-hole setup
+
+Set it up on the panel's **Settings** page (stored in the state DB)
+or via environment variables. You need:
+
+- Pi-hole URL, e.g. `http://192.168.1.2` or `https://pi.hole`
+- Pi-hole v6 admin password or app password (for v5, its API
+  token). With an app password, config writes need
+  `webserver.api.app_sudo=true` on the Pi-hole, or use the main
+  admin password — the panel tells you this if it gets a 403.
+- The IP records should point to (default: the container's
+  `HOST_IP`).
+
+Use **Test connection** on the Settings or Pi-hole page to verify.
+The password is never rendered back into pages.
+
+## Configuration
+
+Environment variables (in `/etc/caddy-panel/caddy-panel.env` when
+installed via `lxc/install.sh`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ADMIN_PASSWORD` | — (required) | Panel admin password, ≥12 chars |
+| `SECRET_KEY` | — (required) | Session/CSRF secret, ≥16 chars |
+| `HOST_IP` | detected | Container IP; TLS SAN + default DNS record IP |
+| `CONTAINER_PORT` | `8443` | HTTPS port the panel listens on |
+| `CADDYFILE_PATH` | `/etc/caddy/Caddyfile` | Caddyfile to manage |
+| `CADDY_ADMIN_URL` | `http://127.0.0.1:2019` | Caddy admin API (keep localhost!) |
+| `CADDY_BIN` | `caddy` | Caddy binary for adapt/reload fallback |
+| `BACKUP_DIR` | `<project>/data/backups` | Timestamped Caddyfile backups |
+| `BACKUP_KEEP` | `20` | Backups to retain |
+| `STATE_DB` | `<project>/data/state.sqlite3` | Sessions/lockouts/settings |
+| `TLS_CERT` / `TLS_KEY` | `<project>/data/certs/…` | Panel HTTPS cert (generated if missing) |
+| `CADDY_DATA_DIR` | `/var/lib/caddy/.local/share/caddy` | For cert-inclusive backup |
+| `AUDIT_LOG` | `<project>/data/audit.log` | Save/backup/settings audit log |
+| `PIHOLE_URL` | — | Pi-hole base URL |
+| `PIHOLE_PASSWORD` | — | Pi-hole v6 password/app-password or v5 API token |
+| `PIHOLE_RECORD_IP` | `HOST_IP` | IP that DNS records point to |
+| `PIHOLE_TIMEOUT` | `5` | Pi-hole API timeout, seconds |
+
+Pi-hole settings saved on the Settings page override the env values.
+
+## Running locally (development)
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+ADMIN_PASSWORD='a long password' SECRET_KEY='0123456789abcdef' \
+  CADDYFILE_PATH=/path/to/Caddyfile \
+  .venv/bin/python app/app.py   # HTTPS on :8443
+```
+
+## Tests
+
+```bash
+.venv/bin/pip install pytest pytest-cov
+.venv/bin/python -m pytest
+```
+
+Unit (parser round-trips, catalog completeness, save/rollback,
+Pi-hole client, archive building), component (Flask test client with
+stub Caddy admin API + stub Pi-hole), and e2e against a real Caddy
+binary when one is available at `/tmp/caddy` or `$CADDY_E2E_BIN`.
+See [tests/README.md](tests/README.md).
+
+## Limitations
+
+- One Caddyfile, one admin user — this is a homelab tool, not a
+  multi-tenant control plane.
+- The structured editor preserves unknown directives/comments
+  verbatim, but a bare site address without braces (single-site
+  Caddyfile shorthand) is shown as a directive, not a site block.
+- Pi-hole integration is tested against faithful API stubs, not yet
+  against a live Pi-hole — verify with Test connection on yours.
+- The panel's own TLS certificate is self-signed; put the panel
+  behind your Caddy with a real hostname if you want a trusted cert
+  (and keep the panel port firewalled to your LAN either way).
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+[docs/SECURITY.md](docs/SECURITY.md).

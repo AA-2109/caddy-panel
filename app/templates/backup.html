@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Backup · Caddy Panel{% endblock %}
+{% block content %}
+<h1>Backup</h1>
+<p class="muted">Two separate archives, as they restore into two different systems. Both downloads require login and are written to the panel audit log.</p>
+<div class="grid">
+  <section class="card">
+    <h2>Caddy configuration archive</h2>
+    <p>Contains the current Caddyfile, the panel's config backup history, the adapted JSON configuration (when obtainable), and a manifest with timestamp and Caddy version.</p>
+    <form method="post" action="{{ url_for('backup_caddy') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label class="checkbox"><input type="checkbox" name="include_certs" value="1">
+        Also include TLS certificates, private keys and ACME account data</label>
+      <p class="small" style="color:var(--warn)"><strong>Warning:</strong> with the box checked, the archive contains <strong>private keys</strong>. Anyone with the file can impersonate your sites. Store it encrypted and never share it. Unchecked (default), no keys or certificates are included.</p>
+      <button type="submit">Download caddy-config archive (.tar.gz)</button>
+    </form>
+  </section>
+  <section class="card">
+    <h2>Pi-hole Teleporter archive</h2>
+    {% if pihole.configured %}
+    <p>Fetches the Teleporter export from <code>{{ pihole.url }}</code> and streams it to your browser unchanged, with a timestamped filename. The Teleporter archive contains your full Pi-hole configuration, which may include sensitive settings — store it like a credential.</p>
+    <form method="post" action="{{ url_for('backup_pihole') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit">Download Pi-hole Teleporter archive</button>
+    </form>
+    {% else %}
+    <p class="muted">Pi-hole is not configured yet. Add it in <a href="{{ url_for('settings_page') }}">Settings</a> first.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

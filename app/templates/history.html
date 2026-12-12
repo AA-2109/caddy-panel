@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}History · Caddy Panel{% endblock %}
+{% block content %}
+<h1>Configuration history</h1>
+<p class="muted">A timestamped backup is made before every successful save (last {{ backup_keep }} kept). Restoring goes through the same validate → backup → reload → rollback pipeline.</p>
+<section class="card">
+{% if backups %}
+<table><tr><th>Backup</th><th>Size</th><th>Diff vs current</th><th></th></tr>
+{% for backup in backups %}
+<tr><td><code>{{ backup.name }}</code><br><span class="muted small">{{ backup.timestamp }}</span></td>
+<td>{{ backup.size }} B</td>
+<td class="small">+{{ backup.added_vs_current }} / −{{ backup.removed_vs_current }} lines</td>
+<td><a class="btn secondary small" href="{{ url_for('backup_view', name=backup.name) }}">View</a>
+<form method="post" action="{{ url_for('backup_restore', name=backup.name) }}" style="display:inline" onsubmit="return confirm('Restore this backup? The current config is backed up first.')">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<button class="small" type="submit">Restore</button></form></td></tr>
+{% endfor %}</table>
+{% else %}<p class="muted">No backups yet. The first save creates one.</p>{% endif %}
+</section>
+{% endblock %}

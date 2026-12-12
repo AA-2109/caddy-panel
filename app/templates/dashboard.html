@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Caddy Panel{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<div class="grid">
+  <section class="card">
+    <h2>Caddy</h2>
+    {% if status.reachable %}
+      <p><span class="badge ok">admin API reachable</span></p>
+    {% else %}
+      <p><span class="badge bad">admin API unreachable</span></p>
+      <p class="small muted">{{ status.error }}</p>
+    {% endif %}
+    <p class="small">Admin URL: <code>{{ status.admin_url }}</code><br>
+    Binary: <code>{{ status.binary or "not found" }}</code><br>
+    Version: {{ status.version or "unknown" }}</p>
+    {% if status.servers %}
+    <table><tr><th>Server</th><th>Listen</th><th>Routes</th></tr>
+    {% for server in status.servers %}<tr><td>{{ server.name }}</td><td>{{ server.listen|join(", ") }}</td><td>{{ server.routes }}</td></tr>{% endfor %}
+    </table>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>Caddyfile</h2>
+    <p class="small">Path: <code>{{ file_info.path }}</code><br>
+    Exists: {{ "yes" if file_info.exists else "no" }} · Size: {{ file_info.size }} bytes<br>
+    Modified: {{ file_info.modified or "—" }}<br>
+    Backups: {{ backup_count }} (<a href="{{ url_for('history') }}">history</a>)</p>
+    <div class="toolbar">
+      <a class="btn" href="{{ url_for('editor') }}">Structured editor</a>
+      <a class="btn secondary" href="{{ url_for('raw_editor') }}">Raw editor</a>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Pi-hole DNS</h2>
+    {% if pihole.configured %}
+      <p><span class="badge {{ 'ok' if not pihole.error else 'bad' }}">{{ "connected" if not pihole.error else "error" }}</span>
+      <span class="small muted">{{ pihole.url }}{% if pihole.version %} · {{ pihole.version }}{% endif %}</span></p>
+      {% if pihole.error %}<p class="small muted">{{ pihole.error }}</p>{% endif %}
+      <p class="small">Records point to <code>{{ pihole.record_ip or "not set" }}</code>.</p>
+    {% else %}
+      <p class="muted">Not configured. Add your Pi-hole in <a href="{{ url_for('settings_page') }}">Settings</a> to create local DNS records for Caddy hosts automatically.</p>
+    {% endif %}
+    <a class="btn secondary" href="{{ url_for('pihole_page') }}">Manage DNS records</a>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Sites</h2>
+  {% if sites %}
+  <table>
+    <tr><th>Addresses</th><th>Directives</th><th>Upstreams</th><th>Pi-hole DNS</th></tr>
+    {% for site in sites %}
+    <tr>
+      <td>{% for address in site.addresses %}<code>{{ address }}</code> {% endfor %}</td>
+      <td class="small">{{ site.directives|join(", ") or "—" }}</td>
+      <td class="small">{{ site.upstreams|join(", ") or "—" }}</td>
+      <td>
+        {% for dns in site.dns %}
+          <div class="small"><code>{{ dns.hostname }}</code>
+          {% if dns.status == "present" %}<span class="badge ok">present</span>
+          {% elif dns.status == "missing" %}<span class="badge warn">missing</span>
+            <button class="small secondary dns-fix" data-hostname="{{ dns.hostname }}">Add</button>
+          {% elif dns.status == "elsewhere" %}<span class="badge warn">points elsewhere ({{ dns.current }})</span>
+            <button class="small secondary dns-fix" data-hostname="{{ dns.hostname }}">Fix</button>
+          {% else %}<span class="badge">{{ dns.status }}</span>{% endif %}
+          </div>
+        {% else %}<span class="muted small">—</span>{% endfor %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">No site blocks parsed from the Caddyfile yet.</p>{% endif %}
+  <div id="dns-result" class="result"></div>
+</section>
+
+<div class="grid">
+  <section class="card"><h2>Global options</h2>
+    {% if global_options %}<ul>{% for node in global_options %}<li><code>{{ node.name }}</code> <span class="muted">{{ node.args|join(" ") }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="muted">No global options block.</p>{% endif %}
+  </section>
+  <section class="card"><h2>Snippets</h2>
+    {% if snippets %}<ul>{% for node in snippets %}<li><code>({{ node.name }})</code></li>{% endfor %}</ul>
+    {% else %}<p class="muted">No snippets defined.</p>{% endif %}
+  </section>
+  <section class="card"><h2>Panel certificate</h2>
+    <p class="small muted">Verify this SHA-256 fingerprint when your browser warns about the panel's self-signed certificate:</p>
+    <p><code>{{ fingerprint or "certificate not generated yet" }}</code></p>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Settings · Caddy Panel{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<section class="card">
+  <h2>Pi-hole connection</h2>
+  <p class="muted small">Used to create local DNS records for Caddy site hostnames. The password/app-password is stored in the panel state database (mode 0600) or taken from the <code>PIHOLE_PASSWORD</code> environment variable; it is never shown again. For Pi-hole v6 app passwords, config writes may require enabling <code>webserver.api.app_sudo</code> in Pi-hole.</p>
+  <form method="post" action="{{ url_for('settings_pihole') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="pihole_url">Pi-hole URL</label>
+    <input id="pihole_url" name="pihole_url" value="{{ pihole.url }}" placeholder="http://192.168.1.2 or https://pi.hole">
+    <label for="pihole_password">Pi-hole password / app-password / v5 API token</label>
+    <input id="pihole_password" name="pihole_password" type="password" autocomplete="new-password"
+           placeholder="{{ 'saved — leave blank to keep' if pihole.password_set else 'not set' }}">
+    <label class="checkbox"><input type="checkbox" name="clear_password" value="1"> Clear saved password</label>
+    <label for="pihole_record_ip">IP address records point to</label>
+    <input id="pihole_record_ip" name="pihole_record_ip" value="{{ pihole.record_ip }}" placeholder="192.168.1.10 (the Caddy host)">
+    <div class="toolbar">
+      <button type="submit">Save Pi-hole settings</button>
+      <button id="test-btn" class="secondary" type="button">Test connection</button>
+    </div>
+  </form>
+  <div id="result" class="result"></div>
+</section>
+
+<section class="card">
+  <h2>Panel &amp; Caddy paths</h2>
+  <table>
+    <tr><th>Caddyfile</th><td><code>{{ config.caddyfile_path }}</code></td></tr>
+    <tr><th>Caddy admin API</th><td><code>{{ config.caddy_admin_url }}</code> (assumed localhost-only)</td></tr>
+    <tr><th>Caddy binary</th><td><code>{{ config.caddy_bin }}</code></td></tr>
+    <tr><th>Backups</th><td><code>{{ config.backup_dir }}</code> (keep {{ config.backup_keep }})</td></tr>
+    <tr><th>Panel certificate fingerprint</th><td><code>{{ fingerprint or "not generated yet" }}</code></td></tr>
+  </table>
+  <p class="muted small">These come from environment variables (see README); edit the env file and restart the service to change them.</p>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

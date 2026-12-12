@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Backup · Caddy Panel{% endblock %}
+{% block content %}
+<h1>{{ name }}</h1>
+<div class="toolbar">
+  <a class="btn secondary" href="{{ url_for('history') }}">Back to history</a>
+  <form method="post" action="{{ url_for('backup_restore', name=name) }}" onsubmit="return confirm('Restore this backup? The current config is backed up first.')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Restore this backup</button>
+  </form>
+</div>
+<section class="card"><h2>Diff vs current (+{{ summary.added }} / −{{ summary.removed }})</h2>
+<pre class="diff">{{ summary.diff or "(identical to current)" }}</pre></section>
+<section class="card"><h2>Content</h2><pre class="diff">{{ content }}</pre></section>
+{% endblock %}

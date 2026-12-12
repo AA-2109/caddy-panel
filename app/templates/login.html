@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Log in · Caddy Panel{% endblock %}
+{% block content %}
+<div class="card login-wrap">
+  <h1>Caddy Panel</h1>
+  <p class="muted">This panel can replace your Caddy configuration. Log in to continue.</p>
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  <form method="post" action="{{ url_for('login') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="password">Admin password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    <div class="toolbar"><button type="submit">Log in</button></div>
+  </form>
+</div>
+{% endblock %}

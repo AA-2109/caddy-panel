@@ -1,0 +1,239 @@
+"""Client for the Caddy binary and the Caddy admin API.
+
+The admin API is assumed to be localhost-only (Caddy's default);
+this panel never exposes it, it only talks to it from the same
+container/host.
+"""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+from caddyfile import ParseError, parse
+
+
+class CaddyError(Exception):
+    """Base class with a user-presentable message."""
+
+
+class ValidationError(CaddyError):
+    pass
+
+
+class AdaptUnavailable(CaddyError):
+    pass
+
+
+class AdminUnreachable(CaddyError):
+    pass
+
+
+class ReloadRejected(CaddyError):
+    pass
+
+
+@dataclass
+class AdaptResult:
+    adapted_json: bytes | None
+    method: str  # "binary" | "admin-api" | "parser-only"
+    warnings: list = field(default_factory=list)
+
+
+class CaddyClient:
+    def __init__(self, admin_url="http://127.0.0.1:2019",
+                 caddy_bin="caddy", timeout=10, urlopen=None,
+                 runner=None):
+        self.admin_url = admin_url.rstrip("/")
+        self.caddy_bin = caddy_bin
+        self.timeout = timeout
+        self._urlopen = urlopen or urllib.request.urlopen
+        self._runner = runner or subprocess.run
+
+    # --- binary -------------------------------------------------------
+    def binary_path(self):
+        if os.path.sep in self.caddy_bin:
+            return self.caddy_bin if os.access(
+                self.caddy_bin, os.X_OK) else None
+        return shutil.which(self.caddy_bin)
+
+    def version(self):
+        path = self.binary_path()
+        if not path:
+            return None
+        try:
+            result = self._runner(
+                [path, "version"], capture_output=True, text=True,
+                timeout=self.timeout)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if result.returncode != 0:
+            return None
+        return (result.stdout or result.stderr).strip().splitlines()[0] \
+            if (result.stdout or result.stderr).strip() else None
+
+    def _adapt_with_binary(self, text):
+        path = self.binary_path()
+        if not path:
+            raise AdaptUnavailable(
+                f"caddy binary {self.caddy_bin!r} not found")
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                    "w", encoding="utf-8", suffix=".Caddyfile",
+                    delete=False) as handle:
+                handle.write(text)
+                tmp = handle.name
+            result = self._runner(
+                [path, "adapt", "--config", tmp,
+                 "--adapter", "caddyfile"],
+                capture_output=True, timeout=self.timeout)
+        except FileNotFoundError as exc:
+            raise AdaptUnavailable(
+                f"caddy binary {self.caddy_bin!r} not found") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise ValidationError(
+                "caddy adapt timed out") from exc
+        finally:
+            if tmp and os.path.exists(tmp):
+                os.unlink(tmp)
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or b"").decode(
+                "utf-8", "replace").strip()
+            raise ValidationError(
+                detail or "caddy adapt rejected the configuration")
+        return result.stdout
+
+    # --- admin API ------------------------------------------------------
+    def _request(self, method, path, body=None, content_type=None):
+        request = urllib.request.Request(
+            self.admin_url + path, data=body, method=method)
+        if content_type:
+            request.add_header("Content-Type", content_type)
+        try:
+            with self._urlopen(request, timeout=self.timeout) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace").strip()
+            raise ReloadRejected(
+                f"Caddy admin API returned HTTP {exc.code}"
+                + (f": {detail}" if detail else "")) from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise AdminUnreachable(
+                f"Caddy admin API unreachable at {self.admin_url} "
+                f"({exc})") from exc
+
+    def status(self):
+        """Dashboard status; never raises for an unreachable API."""
+        result = {
+            "admin_url": self.admin_url,
+            "reachable": False,
+            "error": None,
+            "version": self.version(),
+            "binary": self.binary_path(),
+            "servers": [],
+            "apps": [],
+        }
+        try:
+            _status, body = self._request("GET", "/config/")
+        except CaddyError as exc:
+            result["error"] = str(exc)
+            return result
+        result["reachable"] = True
+        try:
+            config = json.loads(body or b"{}")
+        except ValueError:
+            config = {}
+        apps = config.get("apps", {}) if isinstance(config, dict) else {}
+        result["apps"] = sorted(apps.keys())
+        servers = apps.get("http", {}).get("servers", {}) \
+            if isinstance(apps, dict) else {}
+        for name, server in sorted(servers.items()):
+            if isinstance(server, dict):
+                result["servers"].append({
+                    "name": name,
+                    "listen": server.get("listen", []),
+                    "routes": len(server.get("routes", [])),
+                })
+        return result
+
+    def _adapt_with_admin_api(self, text):
+        try:
+            _status, body = self._request(
+                "POST", "/adapt", body=text.encode("utf-8"),
+                content_type="text/caddyfile")
+        except ReloadRejected as exc:
+            raise ValidationError(str(exc)) from exc
+        return body
+
+    def adapt(self, text):
+        """Validate + adapt; falls back to parser-only with a warning."""
+        try:
+            document = parse(text)
+        except ParseError as exc:
+            raise ValidationError(str(exc)) from exc
+        errors = document.validate()
+        if errors:
+            raise ValidationError("; ".join(errors))
+        try:
+            return AdaptResult(self._adapt_with_binary(text), "binary")
+        except AdaptUnavailable as binary_error:
+            try:
+                return AdaptResult(
+                    self._adapt_with_admin_api(text), "admin-api",
+                    warnings=[str(binary_error) +
+                              "; adapted via the admin API instead"])
+            except AdminUnreachable:
+                return AdaptResult(
+                    None, "parser-only",
+                    warnings=[
+                        "caddy binary not found and admin API "
+                        "unreachable: validated with the built-in "
+                        "parser only, Caddy itself has not checked "
+                        "this configuration"])
+            except ValidationError:
+                raise
+
+    def load(self, text, adapted_json=None):
+        """POST /load; raises AdminUnreachable or ReloadRejected."""
+        if adapted_json is not None:
+            self._request("POST", "/load", body=adapted_json,
+                          content_type="application/json")
+        else:
+            self._request("POST", "/load",
+                          body=text.encode("utf-8"),
+                          content_type="text/caddyfile")
+
+    def reload_file(self, config_path):
+        """Fallback reload via `caddy reload`; raises CaddyError."""
+        path = self.binary_path()
+        if not path:
+            raise AdaptUnavailable(
+                f"caddy binary {self.caddy_bin!r} not found")
+        command = [path, "reload", "--config", config_path,
+                   "--adapter", "caddyfile"]
+        parsed = urlparse(self.admin_url)
+        if parsed.netloc:
+            command += ["--address", parsed.netloc]
+        try:
+            result = self._runner(
+                command, capture_output=True, text=True,
+                timeout=self.timeout)
+        except FileNotFoundError as exc:
+            raise AdaptUnavailable(
+                f"caddy binary {self.caddy_bin!r} not found") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise ReloadRejected("caddy reload timed out") from exc
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "").strip()
+            if "connection refused" in detail.lower() or \
+                    "dial tcp" in detail.lower():
+                raise AdminUnreachable(
+                    detail or "caddy reload could not reach the "
+                              "admin API")
+            raise ReloadRejected(
+                detail or "caddy reload rejected the configuration")

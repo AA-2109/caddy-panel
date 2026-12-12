@@ -1,0 +1,38 @@
+[Unit]
+Description=Caddy Panel (Caddy reverse-proxy admin UI)
+After=network-online.target caddy.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=caddypanel
+Group=caddypanel
+WorkingDirectory=/opt/caddy-panel/app
+EnvironmentFile=/etc/caddy-panel/caddy-panel.env
+Environment=PATH=/opt/caddy-panel/venv/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/bash /opt/caddy-panel/app/starting_script.sh
+Restart=on-failure
+RestartSec=5
+
+# Hardening. The panel needs write access to exactly three places:
+# the Caddyfile directory (atomic replace), its state/backups/certs
+# under /var/lib/caddy-panel, and nothing else.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+ReadWritePaths=/etc/caddy /var/lib/caddy-panel
+# Read-only access to Caddy's data dir for the optional
+# certificate-inclusive backup archive.
+ReadOnlyPaths=-/var/lib/caddy
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

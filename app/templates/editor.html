@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Structured editor · Caddy Panel{% endblock %}
+{% block content %}
+<h1>Structured editor</h1>
+<p class="muted">Every Caddy option is listed in the add-menus and the reference panel — you never have to guess what exists. Unknown directives and comments from your file are preserved verbatim on save.</p>
+<div class="toolbar">
+  <button id="validate-btn" class="secondary" type="button">Validate</button>
+  <button id="save-btn" type="button">Save &amp; reload Caddy</button>
+  <label class="checkbox"><input type="checkbox" id="dns-add" checked> Add site hostnames to Pi-hole local DNS{% if not pihole_configured %} (Pi-hole not configured){% endif %}</label>
+  <label class="checkbox"><input type="checkbox" id="dns-remove" checked> Offer Pi-hole record removal for deleted sites</label>
+</div>
+<div id="result" class="result"></div>
+<div class="layout">
+  <section class="card"><h2>Configuration</h2><div id="tree"></div></section>
+  <aside class="card catalog">
+    <h2>All Caddy options</h2>
+    <input id="catalog-search" type="search" placeholder="Search directives, options, matchers…">
+    <div id="catalog"></div>
+  </aside>
+</div>
+<script id="model-data" type="application/json">{{ model_json|safe }}</script>
+<script id="catalog-data" type="application/json">{{ catalog_json|safe }}</script>
+<script id="panel-data" type="application/json">{{ panel_json|safe }}</script>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script><script src="{{ url_for('static', filename='catalog.js') }}"></script><script src="{{ url_for('static', filename='editor.js') }}"></script>{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Locked out · Caddy Panel{% endblock %}
+{% block content %}
+<div class="card login-wrap">
+  <h1>Frig off.</h1>
+  <p>{{ error or "Too many wrong passwords." }}</p>
+  <p class="muted">Login is locked for this IP for 15 minutes.</p>
+</div>
+{% endblock %}

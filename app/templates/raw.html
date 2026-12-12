@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Raw Caddyfile · Caddy Panel{% endblock %}
+{% block content %}
+<h1>Raw Caddyfile</h1>
+<p class="muted">Edit the file directly. Click any option in the reference panel to insert a template at the cursor. Saving validates first, backs up the current file, reloads Caddy, and rolls back automatically if Caddy rejects the new config.</p>
+<div class="toolbar">
+  <button id="validate-btn" class="secondary" type="button">Validate</button>
+  <button id="save-btn" type="button">Save &amp; reload Caddy</button>
+  <label class="checkbox"><input type="checkbox" id="dns-add" checked> Add site hostnames to Pi-hole local DNS{% if not pihole_configured %} (Pi-hole not configured){% endif %}</label>
+  <label class="checkbox"><input type="checkbox" id="dns-remove" checked> Remove Pi-hole records for deleted sites</label>
+</div>
+<div id="result" class="result"></div>
+<div class="layout">
+  <section class="card">
+    <h2>{{ caddyfile_path }}</h2>
+    <textarea id="raw-text" rows="34" spellcheck="false">{{ text }}</textarea>
+  </section>
+  <aside class="card catalog">
+    <h2>All Caddy options</h2>
+    <input id="catalog-search" type="search" placeholder="Search directives, options, matchers…">
+    <div id="catalog"></div>
+  </aside>
+</div>
+<script id="catalog-data" type="application/json">{{ catalog_json|safe }}</script>
+<script id="panel-data" type="application/json">{{ panel_json|safe }}</script>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script><script src="{{ url_for('static', filename='catalog.js') }}"></script><script src="{{ url_for('static', filename='raw.js') }}"></script>{% endblock %}

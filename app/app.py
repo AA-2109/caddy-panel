@@ -1,0 +1,84 @@
+"""Caddy Panel application factory.
+
+Importing this module is side-effect free; ``create_app()`` validates
+secrets and initializes state.  A lazy proxy keeps the gunicorn
+target ``app:app`` working.
+"""
+import os
+from datetime import timedelta
+
+from flask import Flask
+from flask_bcrypt import Bcrypt
+
+import auth
+import routes
+from caddy_client import CaddyClient
+from config_service import ConfigService
+from settings import AppConfig
+from state import StateStore
+
+
+def create_app(overrides=None):
+    cfg = AppConfig.from_env(overrides)
+    auth.validate_secrets(cfg.admin_password, cfg.secret_key)
+
+    app = Flask(__name__)
+    app.secret_key = cfg.secret_key
+    app.config.update(
+        PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
+        SESSION_REFRESH_EACH_REQUEST=True,
+        SESSION_COOKIE_SECURE=True,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        MAX_CONTENT_LENGTH=2 * 1024 * 1024,
+    )
+    bcrypt = Bcrypt(app)
+    password_hash = bcrypt.generate_password_hash(
+        cfg.admin_password).decode("utf-8")
+
+    store = StateStore(cfg.state_db)
+    store.initialize()
+    os.makedirs(cfg.backup_dir, exist_ok=True)
+    client = CaddyClient(cfg.caddy_admin_url, cfg.caddy_bin)
+    service = ConfigService(
+        cfg.caddyfile_path, cfg.backup_dir, client,
+        backup_keep=cfg.backup_keep)
+
+    app.context_processor(auth.inject_csrf_token)
+    app.before_request(auth.check_csrf)
+    app.after_request(auth.security_headers)
+    routes.register(app, cfg, store, bcrypt, password_hash,
+                    client, service)
+    app.extensions["caddy_panel"] = {
+        "config": cfg, "store": store, "client": client,
+        "service": service,
+    }
+    return app
+
+
+class _LazyApp:
+    """WSGI proxy so `gunicorn app:app` works without import-time
+    secret validation or filesystem setup."""
+
+    def __init__(self):
+        self._app = None
+
+    def __call__(self, environ, start_response):
+        if self._app is None:
+            self._app = create_app()
+        return self._app(environ, start_response)
+
+
+app = _LazyApp()
+
+
+def main():
+    """Exec the starting script (single gunicorn config source)."""
+    script = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "starting_script.sh")
+    os.execvp("bash", ["bash", script])
+
+
+if __name__ == "__main__":
+    main()
