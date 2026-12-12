@@ -88,23 +88,24 @@ API — it only talks to it from inside the container.
   is group-writable by `caddypanel` (2775) for atomic replaces.
   Anyone with panel access can therefore change what Caddy serves —
   that's the point of the tool, and why the password matters.
-- The state DB (sessions, lockouts, Pi-hole password if saved via
-  Settings) is mode 0600. The env file is root:`caddypanel` 0640.
+- The state DB (sessions, lockouts, Pi-hole passwords if saved
+  via Settings) is mode 0600. The env file is root:`caddypanel`
+  0640.
 - Config backups and the audit log live in
   `/var/lib/caddy-panel`, owned by `caddypanel`.
 
 ## Pi-hole credentials
 
-The Pi-hole password/app-password (or v5 API token) is stored in
-the env file or, if saved via Settings, in the state DB (0600). It
-is never rendered back into pages, never logged, and scrubbed from
-error messages. The panel sends it only to the configured Pi-hole
-URL — use an app password scoped to what you need, and note that
-config writes with an app password require
-`webserver.api.app_sudo=true` on the Pi-hole (or the main admin
-password). The Pi-hole API itself is a LAN service; anyone on the
-LAN who obtains the password can change DNS — protect it like the
-panel password.
+Each configured Pi-hole's password/app-password (or v5 API
+token) is stored in the env file or, if saved via Settings, in the
+state DB (0600). Passwords are never rendered back into pages,
+never logged, and scrubbed from error messages. The panel sends
+each password only to that Pi-hole's configured URL — use an app
+password scoped to what you need, and note that config writes
+with an app password require `webserver.api.app_sudo=true` on the
+Pi-hole (or the main admin password). The Pi-hole API itself is a
+LAN service; anyone on the LAN who obtains a password can change
+DNS — protect them like the panel password.
 
 ## Backup archives contain secrets
 
