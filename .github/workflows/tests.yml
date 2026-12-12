@@ -1,0 +1,33 @@
+name: Tests
+
+"on":
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Run tests
+        # The real-Caddy e2e test skips itself when no Caddy binary
+        # is available, as on the default GitHub runner.
+        run: python -m pytest
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShellCheck LXC scripts
+        run: shellcheck lxc/install.sh lxc/uninstall.sh app/starting_script.sh
