@@ -89,9 +89,11 @@
         {% endfor %}
         {% if site.dns %}
         <a class="btn small secondary" href="https://{{ site.dns[0].hostname }}" target="_blank" rel="noopener">Open ↗</a>
-        <button class="small secondary" type="button" data-copy="{{ site.dns[0].hostname }}" title="Copy {{ site.dns[0].hostname }}">Copy</button>
         {% endif %}
         <a class="btn small secondary" href="{{ url_for('editor') }}">Edit site</a>
+        {% if site.dns %}
+        <button class="small secondary" type="button" data-copy="{{ site.dns[0].hostname }}" title="Copy {{ site.dns[0].hostname }}">Copy</button>
+        {% endif %}
       </span></td>
     </tr>
     {% endfor %}

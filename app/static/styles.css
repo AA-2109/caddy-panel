@@ -313,8 +313,9 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
   box-shadow:0 0 0 3px var(--accent-dim)}
 .login-wrap button[type=submit]{width:100%;justify-content:center;
   margin-top:.4rem}
-.row-actions{display:inline-flex;gap:.4rem;align-items:center;
-  flex-wrap:wrap}
+.row-actions{display:flex;gap:.35rem;align-items:center;
+  flex-wrap:nowrap;justify-content:flex-end}
+.row-actions>*{flex:none}
 .dns-line{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;
   padding:.15rem 0;min-width:0}
 
@@ -329,15 +330,24 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
    Fixed layout + % widths keep columns from sprawling with a huge
    empty middle, and long hostnames truncate instead of pushing
    the pill out of alignment. Scrolls in-card on mobile. */
-.host-table{min-width:700px;table-layout:fixed}
-.host-table th:nth-child(1){width:24%}
-.host-table th:nth-child(2){width:20%}
-.host-table th:nth-child(3){width:26%}
-.host-table th:nth-child(4){width:30%}
+/* Actions column is wide enough for the 4-button row
+   (Add/Fix DNS record + Open + Edit site + Copy) on one line;
+   the group is right-aligned so Open/Edit/Copy line up vertically
+   across rows and Add/Fix sits left of them without shifting them.
+   Below the min-width the table scrolls in-card instead of wrapping
+   buttons onto a second line. */
+.host-table{min-width:960px;table-layout:fixed}
+.host-table th:nth-child(1){width:22%}
+.host-table th:nth-child(2){width:17%}
+.host-table th:nth-child(3){width:24%}
+.host-table th:nth-child(4){width:37%}
+.record-table{min-width:700px}
 .record-table th:nth-child(1){width:34%}
 .record-table th:nth-child(2){width:26%}
 .record-table th:nth-child(3){width:20%}
 .record-table th:nth-child(4){width:20%}
+.host-table .row-actions button,.host-table .row-actions .btn{
+  padding:.28rem .5rem;font-size:.84rem;white-space:nowrap}
 .host-table td{padding:.6rem .6rem;vertical-align:middle}
 .host-table tbody tr:hover{background:rgba(255,255,255,.025)}
 .host-table tr.status-present td:first-child{
@@ -345,7 +355,7 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
 .host-table tr.status-missing td:first-child,
 .host-table tr.status-elsewhere td:first-child{
   box-shadow:inset 3px 0 0 var(--warn)}
-.host-table .actions-cell{text-align:right}
+.host-table .actions-cell{text-align:right;white-space:nowrap}
 .host-table th.actions-cell{text-align:right}
 .host-cell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .host-name{display:inline-block;max-width:100%;
@@ -393,9 +403,14 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
   .facts{grid-template-columns:1fr;gap:.1rem}
   .facts dt{margin-top:.45rem}
   button,.btn{white-space:normal}
-  /* Narrower table so the DNS status column is visible before
-     horizontal scrolling kicks in; actions scroll into view. */
-  .host-table{min-width:560px}
+  /* Table scrolls in-card; actions column stays wide enough for
+     all four buttons on one line, DNS pill starts in view. */
+  .host-table{min-width:800px}
+  .host-table:not(.record-table) th:nth-child(1){width:17%}
+  .host-table:not(.record-table) th:nth-child(2){width:12%}
+  .host-table:not(.record-table) th:nth-child(3){width:26%}
+  .host-table:not(.record-table) th:nth-child(4){width:45%}
+  .record-table{min-width:560px}
   .host-name{font-size:.95rem}
   .host-table td{padding:.55rem .45rem}
 }

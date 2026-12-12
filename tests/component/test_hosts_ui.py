@@ -148,6 +148,26 @@ def test_row_actions_are_consistent_buttons(authed):
         assert "btn small secondary" in html, path
 
 
+def test_four_action_buttons_stay_on_one_aligned_line(authed):
+    # Rows with Add/Fix have 4 buttons; they must not wrap Copy onto
+    # a second line or shift Open/Edit/Copy out of alignment.
+    css = authed["client"].get(
+        "/static/styles.css").get_data(as_text=True)
+    assert ".row-actions{display:flex" in css
+    assert "flex-wrap:nowrap;justify-content:flex-end" in css
+    assert ".row-actions>*{flex:none}" in css
+    assert ".host-table{min-width:960px" in css
+    assert ".host-table th:nth-child(4){width:37%}" in css
+    assert "white-space:nowrap" in css
+    # Same button order on both pages so the right-aligned group
+    # lines up: Add/Fix, Open, Edit site, Copy.
+    for path in ("/", "/pihole"):
+        html = authed["client"].get(path).get_data(as_text=True)
+        row = html.split('class="row-actions"')[1]
+        assert row.index("Add DNS record") < row.index("Open ↗") < \
+            row.index("Edit site") < row.index("Copy"), path
+
+
 def test_history_buttons_view_and_yellow_restore(authed):
     # Seed a backup so history rows render.
     backup_dir = authed["tmp"] / "backups"
