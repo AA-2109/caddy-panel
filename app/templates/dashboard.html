@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Dashboard · Caddy Panel{% endblock %}
 {% block content %}
-<h1>Dashboard</h1>
+<div class="page-head"><h1>Dashboard</h1>
+<p class="sub">Current Caddy configuration, Pi-hole DNS status and panel certificate at a glance.</p></div>
 <div class="grid">
   <section class="card">
     <h2>Caddy</h2>
@@ -11,21 +12,25 @@
       <p><span class="badge bad">admin API unreachable</span></p>
       <p class="small muted">{{ status.error }}</p>
     {% endif %}
-    <p class="small">Admin URL: <code>{{ status.admin_url }}</code><br>
-    Binary: <code>{{ status.binary or "not found" }}</code><br>
-    Version: {{ status.version or "unknown" }}</p>
+    <dl class="facts">
+      <dt>Admin URL</dt><dd><code>{{ status.admin_url }}</code></dd>
+      <dt>Binary</dt><dd><code>{{ status.binary or "not found" }}</code></dd>
+      <dt>Version</dt><dd>{{ status.version or "unknown" }}</dd>
+    </dl>
     {% if status.servers %}
-    <table><tr><th>Server</th><th>Listen</th><th>Routes</th></tr>
-    {% for server in status.servers %}<tr><td>{{ server.name }}</td><td>{{ server.listen|join(", ") }}</td><td>{{ server.routes }}</td></tr>{% endfor %}
-    </table>
+    <div class="table-wrap"><table><tr><th>Server</th><th>Listen</th><th>Routes</th></tr>
+    {% for server in status.servers %}<tr><td>{{ server.name }}</td><td class="mono small">{{ server.listen|join(", ") }}</td><td>{{ server.routes }}</td></tr>{% endfor %}
+    </table></div>
     {% endif %}
   </section>
   <section class="card">
     <h2>Caddyfile</h2>
-    <p class="small">Path: <code>{{ file_info.path }}</code><br>
-    Exists: {{ "yes" if file_info.exists else "no" }} · Size: {{ file_info.size }} bytes<br>
-    Modified: {{ file_info.modified or "—" }}<br>
-    Backups: {{ backup_count }} (<a href="{{ url_for('history') }}">history</a>)</p>
+    <dl class="facts">
+      <dt>Path</dt><dd><code>{{ file_info.path }}</code></dd>
+      <dt>Exists</dt><dd>{{ "yes" if file_info.exists else "no" }} · {{ file_info.size }} bytes</dd>
+      <dt>Modified</dt><dd>{{ file_info.modified or "—" }}</dd>
+      <dt>Backups</dt><dd>{{ backup_count }} (<a href="{{ url_for('history') }}">history</a>)</dd>
+    </dl>
     <div class="toolbar">
       <a class="btn" href="{{ url_for('editor') }}">Structured editor</a>
       <a class="btn secondary" href="{{ url_for('raw_editor') }}">Raw editor</a>
@@ -48,16 +53,16 @@
 <section class="card">
   <h2>Sites</h2>
   {% if sites %}
-  <table>
+  <div class="table-wrap"><table>
     <tr><th>Addresses</th><th>Directives</th><th>Upstreams</th><th>Pi-hole DNS</th></tr>
     {% for site in sites %}
     <tr>
-      <td>{% for address in site.addresses %}<code>{{ address }}</code> {% endfor %}</td>
+      <td>{% for address in site.addresses %}{% if homelab.domain and address.endswith('.' + homelab.domain) %}<code><strong>{{ address[:-(homelab.domain|length + 1)] }}</strong><span class="faint">.{{ homelab.domain }}</span></code>{% else %}<code>{{ address }}</code>{% endif %} {% endfor %}</td>
       <td class="small">{{ site.directives|join(", ") or "—" }}</td>
       <td class="small">{{ site.upstreams|join(", ") or "—" }}</td>
       <td>
         {% for dns in site.dns %}
-          <div class="small"><code>{{ dns.hostname }}</code>
+          <div class="dns-line"><code>{{ dns.hostname }}</code>
           {% if dns.status == "present" %}<span class="badge ok">present</span>
           {% elif dns.status == "missing" %}<span class="badge warn">missing</span>
             <button class="small secondary dns-fix" data-hostname="{{ dns.hostname }}">Add</button>
@@ -69,23 +74,39 @@
       </td>
     </tr>
     {% endfor %}
-  </table>
+  </table></div>
   {% else %}<p class="muted">No site blocks parsed from the Caddyfile yet.</p>{% endif %}
   <div id="dns-result" class="result"></div>
 </section>
 
 <div class="grid">
   <section class="card"><h2>Global options</h2>
-    {% if global_options %}<ul>{% for node in global_options %}<li><code>{{ node.name }}</code> <span class="muted">{{ node.args|join(" ") }}</span></li>{% endfor %}</ul>
+    {% if global_options %}<ul class="plain">{% for node in global_options %}<li><code>{{ node.name }}</code> <span class="muted mono small">{{ node.args|join(" ") }}</span></li>{% endfor %}</ul>
     {% else %}<p class="muted">No global options block.</p>{% endif %}
   </section>
   <section class="card"><h2>Snippets</h2>
-    {% if snippets %}<ul>{% for node in snippets %}<li><code>({{ node.name }})</code></li>{% endfor %}</ul>
+    {% if snippets %}<ul class="plain">{% for node in snippets %}<li><code>({{ node.name }})</code></li>{% endfor %}</ul>
     {% else %}<p class="muted">No snippets defined.</p>{% endif %}
   </section>
   <section class="card"><h2>Panel certificate</h2>
     <p class="small muted">Verify this SHA-256 fingerprint when your browser warns about the panel's self-signed certificate:</p>
-    <p><code>{{ fingerprint or "certificate not generated yet" }}</code></p>
+    {% if fingerprint %}
+    <div class="fingerprint"><code>{{ fingerprint }}</code>
+      <button class="ghost small" type="button" data-copy="{{ fingerprint }}">Copy</button></div>
+    {% if cert.sans %}<p class="small muted">Names: {% for san in cert.sans %}<code>{{ san }}</code> {% endfor %}</p>{% endif %}
+    {% if cert.expiry %}<p class="small muted">Expires: {{ cert.expiry }}</p>{% endif %}
+    {% if cert.diverges %}
+    <div class="callout">This certificate does not cover
+      <code>{{ homelab.panel_fqdn }}</code> yet.
+      <form method="post" action="{{ url_for('settings_cert_regenerate') }}" style="display:inline"
+            onsubmit="return confirm('Generate a new panel certificate? The old one is kept as .bak; restart the panel service afterwards.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="confirm" value="1">
+        <button class="small" type="submit">Regenerate certificate</button>
+      </form>
+    </div>
+    {% endif %}
+    {% else %}<p class="muted">Certificate not generated yet.</p>{% endif %}
   </section>
 </div>
 {% endblock %}

@@ -13,6 +13,12 @@ hostnames (so `app.home.lan` resolves on your LAN), and download
 **backups**: a Caddy configuration archive and Pi-hole's Teleporter
 export, as two separate files.
 
+## Screenshots
+
+![Dashboard](docs/screenshots/dashboard.png)
+![Structured editor](docs/screenshots/editor.png)
+![Settings](docs/screenshots/settings.png)
+
 ## Features
 
 - **Dashboard** — parsed site blocks (addresses, directives,
@@ -51,7 +57,14 @@ export, as two separate files.
     timestamped filename preserving Pi-hole's format. It contains
     your Pi-hole configuration, which can include sensitive
     settings (password hash, upstreams) — store it safely.
-- **Auth** — single admin password from the environment, login
+- **Homelab domain** — optional suffix (e.g. `home.arpa`, Settings
+  page or `HOMELAB_DOMAIN`): typing `plex` as a new site address
+  saves `plex.home.arpa` and creates the Pi-hole record under the
+  full name. Already-suffixed and other dotted names are kept as
+  typed; existing sites are never rewritten. The panel's own
+  certificate covers `<PANEL_HOSTNAME>.<domain>` too (see below).
+- **Auth** — single admin password (env bootstrap, changeable in
+  Settings; DB hash then takes precedence), login
   lockout (5 failures → 15 minutes per IP), server-side sessions in
   SQLite, CSRF on every POST, security headers/CSP, HTTPS with a
   self-signed certificate generated on first start.
@@ -143,6 +156,47 @@ or via environment variables. You need:
 Use **Test connection** on the Settings or Pi-hole page to verify.
 The password is never rendered back into pages.
 
+## Homelab domain & panel certificate
+
+Set a homelab domain (e.g. `home.arpa`) and panel hostname on the
+**Settings** page or via `HOMELAB_DOMAIN` / `PANEL_HOSTNAME`:
+
+- New sites: a single label (`plex`) is saved as `plex.home.arpa`
+  with a live preview in the editor; `plex.home.arpa` stays as is
+  (no double suffix); other dotted names (`example.com`) are kept
+  exactly as typed. Existing Caddyfile addresses are never
+  rewritten when the setting changes.
+- Pi-hole records are created for the full hostname.
+- The panel certificate's SANs include `localhost`, the panel
+  hostname, `<panel-hostname>.<domain>` (e.g.
+  `caddy-panel.home.arpa`) and `HOST_IP`, so
+  `https://caddy-panel.home.arpa:8443` is name-matched. It is still
+  self-signed, so browsers warn until you trust it — verify the
+  SHA-256 fingerprint on the dashboard (names, expiry and a copy
+  button are shown there) before accepting.
+- If the domain/hostname changes, the dashboard and Settings page
+  warn that the certificate does not cover the new name and offer
+  **Regenerate certificate** (explicit confirmation; old files kept
+  as `.bak`; restart the panel service afterwards). A certificate
+  you supplied yourself is never overwritten silently.
+
+## Admin password
+
+The initial password comes from `ADMIN_PASSWORD` (the installer
+generates one and prints it / saves it to
+`/root/INITIAL_ADMIN_PASSWORD`). Change it any time in
+**Settings → Admin password**: the new bcrypt hash is stored in the
+panel database and takes precedence — the env/initial password
+stops working, other sessions are signed out, and you should delete
+`/root/INITIAL_ADMIN_PASSWORD`.
+
+Forgotten the changed password? Edit the env file
+(`/etc/caddy-panel/caddy-panel.env`), set `ADMIN_PASSWORD` to a new
+password and add `RESET_ADMIN_PASSWORD=1`, restart the service once
+(`systemctl restart caddy-panel`), log in with the new env password,
+then remove `RESET_ADMIN_PASSWORD` from the env file. This clears
+the stored hash and signs out all sessions.
+
 ## Configuration
 
 Environment variables (in `/etc/caddy-panel/caddy-panel.env` when
@@ -167,6 +221,9 @@ installed via `lxc/install.sh`):
 | `PIHOLE_PASSWORD` | — | Pi-hole v6 password/app-password or v5 API token |
 | `PIHOLE_RECORD_IP` | `HOST_IP` | IP that DNS records point to |
 | `PIHOLE_TIMEOUT` | `5` | Pi-hole API timeout, seconds |
+| `HOMELAB_DOMAIN` | — (off) | Homelab suffix, e.g. `home.arpa`; also in Settings |
+| `PANEL_HOSTNAME` | container hostname | Panel hostname label for cert SAN/FQDN |
+| `RESET_ADMIN_PASSWORD` | — | One-shot recovery: `1` clears the panel-changed password (see below) |
 
 Pi-hole settings saved on the Settings page override the env values.
 

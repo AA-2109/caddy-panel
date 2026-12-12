@@ -124,6 +124,11 @@ CADDY_DATA_DIR=/var/lib/caddy/.local/share/caddy
 PIHOLE_URL=
 PIHOLE_PASSWORD=
 PIHOLE_RECORD_IP=$HOST_IP_DETECTED
+# Optional homelab domain suffix (e.g. home.arpa): new single-label
+# sites get it appended and the panel certificate covers
+# <PANEL_HOSTNAME>.<HOMELAB_DOMAIN>. Also editable in Settings.
+HOMELAB_DOMAIN=
+PANEL_HOSTNAME=$(hostname -s 2>/dev/null || echo caddy-panel)
 EOF
     echo "$ADMIN_PASSWORD" > /root/INITIAL_ADMIN_PASSWORD
     chmod 600 /root/INITIAL_ADMIN_PASSWORD

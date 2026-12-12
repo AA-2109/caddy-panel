@@ -11,16 +11,32 @@ KEY_FILE="${TLS_KEY:-../data/certs/key.pem}"
 if [[ ! -f "$CERT_FILE" || ! -f "$KEY_FILE" ]]; then
     echo "Generating self-signed certificate for Caddy Panel..."
     mkdir -p "$(dirname "$CERT_FILE")" "$(dirname "$KEY_FILE")"
+    # SANs: localhost, panel hostname, panel FQDN
+    # (<PANEL_HOSTNAME>.<HOMELAB_DOMAIN>, e.g. caddy-panel.home.arpa)
+    # and the container IP.
+    PANEL_HOST="${PANEL_HOSTNAME:-$(hostname -s 2>/dev/null || echo caddy-panel)}"
+    DOMAIN="${HOMELAB_DOMAIN:-}"
+    DOMAIN="${DOMAIN#.}"
+    DOMAIN="${DOMAIN%.}"
     SAN="DNS:localhost"
+    CN="${HOST_IP:-localhost}"
+    if [[ -n "$PANEL_HOST" && "$PANEL_HOST" != "localhost" ]]; then
+        SAN="${SAN},DNS:${PANEL_HOST}"
+        CN="$PANEL_HOST"
+    fi
+    if [[ -n "$DOMAIN" && -n "$PANEL_HOST" ]]; then
+        SAN="${SAN},DNS:${PANEL_HOST}.${DOMAIN}"
+        CN="${PANEL_HOST}.${DOMAIN}"
+    fi
     if [[ -n "${HOST_IP:-}" ]]; then
-        SAN="IP:${HOST_IP},DNS:localhost"
+        SAN="${SAN},IP:${HOST_IP}"
     fi
     openssl req -x509 -newkey rsa:4096 \
         -keyout "$KEY_FILE" \
         -out "$CERT_FILE" \
         -days 365 \
         -nodes \
-        -subj "/CN=${HOST_IP:-localhost}" \
+        -subj "/CN=${CN}" \
         -addext "subjectAltName=${SAN}"
     chmod 600 "$KEY_FILE"
     echo "Certificate generated."

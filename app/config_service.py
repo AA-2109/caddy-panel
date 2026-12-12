@@ -23,6 +23,66 @@ class SaveError(CaddyError):
     pass
 
 
+def parse_backup_timestamp(timestamp):
+    """'20261212T124150.512150Z' -> aware datetime (UTC), or None."""
+    try:
+        return datetime.strptime(
+            timestamp, "%Y%m%dT%H%M%S.%fZ").replace(
+                tzinfo=timezone.utc)
+    except ValueError:
+        pass
+    try:
+        return datetime.strptime(
+            timestamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def format_backup_time(timestamp, now=None):
+    """(human local label, relative label) for a backup timestamp."""
+    moment = parse_backup_timestamp(timestamp)
+    if moment is None:
+        return timestamp, ""
+    local = moment.astimezone()
+    label = local.strftime("%d %b %Y, %H:%M:%S")
+    now = now or datetime.now(timezone.utc)
+    seconds = (now - moment).total_seconds()
+    if seconds < 60:
+        relative = "just now"
+    elif seconds < 3600:
+        minutes = int(seconds // 60)
+        relative = f"{minutes} minute{'s' if minutes != 1 else ''} ago"
+    elif seconds < 86400:
+        hours = int(seconds // 3600)
+        relative = f"{hours} hour{'s' if hours != 1 else ''} ago"
+    elif seconds < 86400 * 30:
+        days = int(seconds // 86400)
+        relative = f"{days} day{'s' if days != 1 else ''} ago"
+    else:
+        relative = ""
+    return label, relative
+
+
+def human_size(size):
+    if size < 1024:
+        return f"{size} B"
+    if size < 1024 * 1024:
+        return f"{size / 1024:.1f} KiB"
+    return f"{size / (1024 * 1024):.1f} MiB"
+
+
+def changes_label(added, removed):
+    if not added and not removed:
+        return "identical to current"
+    parts = []
+    if added:
+        parts.append(f"{added} line{'s' if added != 1 else ''} added")
+    if removed:
+        parts.append(
+            f"{removed} line{'s' if removed != 1 else ''} removed")
+    return ", ".join(parts) + " vs current"
+
+
 @dataclass
 class SaveResult:
     ok: bool
@@ -98,12 +158,18 @@ class ConfigService:
             except OSError:
                 continue
             summary = diff_summary(current, content)
+            label, relative = format_backup_time(match.group(1))
             backups.append({
                 "name": name,
                 "timestamp": match.group(1),
+                "label": label,
+                "relative": relative,
                 "size": stat.st_size,
+                "size_label": human_size(stat.st_size),
                 "added_vs_current": summary["added"],
                 "removed_vs_current": summary["removed"],
+                "changes_label": changes_label(
+                    summary["added"], summary["removed"]),
             })
         return backups
 

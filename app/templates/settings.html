@@ -1,7 +1,60 @@
 {% extends "base.html" %}
 {% block title %}Settings · Caddy Panel{% endblock %}
 {% block content %}
-<h1>Settings</h1>
+<div class="page-head"><h1>Settings</h1>
+<p class="sub">Pi-hole connection and the panel's configured paths.</p></div>
+<section class="card">
+  <h2>Admin password</h2>
+  {% if password_changed %}
+  <p class="muted small">The password was changed in the panel, so the <code>ADMIN_PASSWORD</code> environment value (and <code>/root/INITIAL_ADMIN_PASSWORD</code> from install time) no longer works — delete that file. Forgotten it? Set <code>RESET_ADMIN_PASSWORD=1</code> with a new <code>ADMIN_PASSWORD</code> in the env file and restart the service once (see README).</p>
+  {% else %}
+  <p class="muted small">Currently the initial password from the environment / installer. Changing it here stores a bcrypt hash in the panel database, which then takes precedence; the initial password stops working.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('settings_password') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="current_password">Current password</label>
+    <input id="current_password" name="current_password" type="password" autocomplete="current-password" required>
+    <label for="new_password">New password</label>
+    <input id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="12" required>
+    <p class="small muted">At least 12 characters, at most 72 bytes.</p>
+    <label for="confirm_password">Confirm new password</label>
+    <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" required>
+    <div class="toolbar"><button type="submit">Change password</button></div>
+    <p class="small muted">Other signed-in sessions are signed out; this one stays.</p>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Homelab domain</h2>
+  <p class="muted small">Optional suffix for new sites: with <code>home.arpa</code> set, typing <code>plex</code> as a site address saves <code>plex.home.arpa</code> (and the Pi-hole record uses the full name). Already-suffixed and other dotted names are kept as typed; existing sites are never rewritten. The panel certificate also covers <code>&lt;panel-hostname&gt;.{{ homelab.domain or 'home.arpa' }}</code>.</p>
+  <form method="post" action="{{ url_for('settings_homelab') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="homelab_domain">Homelab domain</label>
+    <input id="homelab_domain" name="homelab_domain" value="{{ homelab.domain }}"
+           placeholder="home.arpa (empty = off)">
+    <label for="panel_hostname">Panel hostname</label>
+    <input id="panel_hostname" name="panel_hostname" value="{{ homelab.panel_hostname }}"
+           placeholder="caddy-panel">
+    <p class="small muted">Panel address: <code>https://{{ homelab.panel_fqdn }}:{{ config.app_port }}</code> (add it to Pi-hole local DNS pointing at this container, or let the editor create records for sites).</p>
+    <div class="toolbar"><button type="submit">Save homelab settings</button></div>
+  </form>
+  {% if cert.diverges %}
+  <div class="callout">The current panel certificate does not cover
+    <code>{{ homelab.panel_fqdn }}</code> (names now:
+    {% for san in cert.sans %}<code>{{ san }}</code> {% endfor %}).
+    Regenerating replaces it — your own supplied certificate is only
+    ever replaced by this explicit action, and the old files are kept
+    as <code>.bak</code>. Restart the panel service afterwards.
+    <form method="post" action="{{ url_for('settings_cert_regenerate') }}"
+          onsubmit="return confirm('Generate a new panel certificate? Restart the panel service afterwards.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="confirm" value="1">
+      <div class="toolbar"><button type="submit">Regenerate certificate</button></div>
+    </form>
+  </div>
+  {% endif %}
+</section>
+
 <section class="card">
   <h2>Pi-hole connection</h2>
   <p class="muted small">Used to create local DNS records for Caddy site hostnames. The password/app-password is stored in the panel state database (mode 0600) or taken from the <code>PIHOLE_PASSWORD</code> environment variable; it is never shown again. For Pi-hole v6 app passwords, config writes may require enabling <code>webserver.api.app_sudo</code> in Pi-hole.</p>
@@ -25,13 +78,16 @@
 
 <section class="card">
   <h2>Panel &amp; Caddy paths</h2>
-  <table>
-    <tr><th>Caddyfile</th><td><code>{{ config.caddyfile_path }}</code></td></tr>
-    <tr><th>Caddy admin API</th><td><code>{{ config.caddy_admin_url }}</code> (assumed localhost-only)</td></tr>
-    <tr><th>Caddy binary</th><td><code>{{ config.caddy_bin }}</code></td></tr>
-    <tr><th>Backups</th><td><code>{{ config.backup_dir }}</code> (keep {{ config.backup_keep }})</td></tr>
-    <tr><th>Panel certificate fingerprint</th><td><code>{{ fingerprint or "not generated yet" }}</code></td></tr>
-  </table>
+  <dl class="facts">
+    <dt>Caddyfile</dt><dd><code>{{ config.caddyfile_path }}</code></dd>
+    <dt>Caddy admin API</dt><dd><code>{{ config.caddy_admin_url }}</code> <span class="muted">(assumed localhost-only)</span></dd>
+    <dt>Caddy binary</dt><dd><code>{{ config.caddy_bin }}</code></dd>
+    <dt>Backups</dt><dd><code>{{ config.backup_dir }}</code> <span class="muted">(keep {{ config.backup_keep }})</span></dd>
+    <dt>Certificate fingerprint</dt>
+    <dd>{% if fingerprint %}<span class="fingerprint"><code>{{ fingerprint }}</code>
+      <button class="ghost small" type="button" data-copy="{{ fingerprint }}">Copy</button></span>
+      {% else %}not generated yet{% endif %}</dd>
+  </dl>
   <p class="muted small">These come from environment variables (see README); edit the env file and restart the service to change them.</p>
 </section>
 {% endblock %}

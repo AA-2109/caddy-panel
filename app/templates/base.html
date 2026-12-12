@@ -12,18 +12,19 @@
   <a class="brand" href="{{ url_for('dashboard') }}">Caddy Panel</a>
   {% if session.get('authenticated') %}
   <nav>
-    <a href="{{ url_for('dashboard') }}">Dashboard</a>
-    <a href="{{ url_for('editor') }}">Structured editor</a>
-    <a href="{{ url_for('raw_editor') }}">Raw Caddyfile</a>
-    <a href="{{ url_for('history') }}">History</a>
-    <a href="{{ url_for('pihole_page') }}">Pi-hole DNS</a>
-    <a href="{{ url_for('backup_page') }}">Backup</a>
-    <a href="{{ url_for('settings_page') }}">Settings</a>
+    {% set ep = request.endpoint or '' %}
+    <a href="{{ url_for('dashboard') }}" class="{{ 'active' if ep == 'dashboard' }}">Dashboard</a>
+    <a href="{{ url_for('editor') }}" class="{{ 'active' if ep == 'editor' }}">Editor</a>
+    <a href="{{ url_for('raw_editor') }}" class="{{ 'active' if ep == 'raw_editor' }}">Raw Caddyfile</a>
+    <a href="{{ url_for('history') }}" class="{{ 'active' if ep in ('history', 'backup_view') }}">History</a>
+    <a href="{{ url_for('pihole_page') }}" class="{{ 'active' if ep == 'pihole_page' }}">Pi-hole DNS</a>
+    <a href="{{ url_for('backup_page') }}" class="{{ 'active' if ep == 'backup_page' }}">Backup</a>
+    <a href="{{ url_for('settings_page') }}" class="{{ 'active' if ep == 'settings_page' }}">Settings</a>
   </nav>
   <span class="spacer"></span>
   <form method="post" action="{{ url_for('logout') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button class="secondary small" type="submit">Log out</button>
+    <button class="ghost small" type="submit">Log out</button>
   </form>
   {% endif %}
 </header>

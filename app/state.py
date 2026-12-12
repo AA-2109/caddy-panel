@@ -89,6 +89,15 @@ class StateStore:
                 (now, sid))
             return True
 
+    def delete_other_sessions(self, keep_sid):
+        """Invalidate every session except keep_sid (password change)."""
+        with self._connect() as conn:
+            if keep_sid:
+                conn.execute(
+                    "DELETE FROM sessions WHERE sid != ?", (keep_sid,))
+            else:
+                conn.execute("DELETE FROM sessions")
+
     def delete_session(self, sid):
         if not sid:
             return

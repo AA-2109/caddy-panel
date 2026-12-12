@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Structured editor · Caddy Panel{% endblock %}
 {% block content %}
-<h1>Structured editor</h1>
-<p class="muted">Every Caddy option is listed in the add-menus and the reference panel — you never have to guess what exists. Unknown directives and comments from your file are preserved verbatim on save.</p>
-<div class="toolbar">
+<div class="page-head">
+  <h1>Structured editor</h1>
+  <p class="sub">Every Caddy option is listed in the add-menus and the reference panel — you never have to guess what exists. Unknown directives and comments from your file are preserved verbatim on save.</p>
+</div>
+<div class="toolbar editor-toolbar">
   <button id="validate-btn" class="secondary" type="button">Validate</button>
   <button id="save-btn" type="button">Save &amp; reload Caddy</button>
-  <label class="checkbox"><input type="checkbox" id="dns-add" checked> Add site hostnames to Pi-hole local DNS{% if not pihole_configured %} (Pi-hole not configured){% endif %}</label>
+  <label class="checkbox"><input type="checkbox" id="dns-add" checked> Add site hostnames{% if homelab.domain %} (e.g. plex.{{ homelab.domain }}){% endif %} to Pi-hole local DNS{% if not pihole_configured %} (Pi-hole not configured){% endif %}</label>
   <label class="checkbox"><input type="checkbox" id="dns-remove" checked> Offer Pi-hole record removal for deleted sites</label>
 </div>
 <div id="result" class="result"></div>
@@ -15,7 +17,7 @@
   <aside class="card catalog">
     <h2>All Caddy options</h2>
     <input id="catalog-search" type="search" placeholder="Search directives, options, matchers…">
-    <div id="catalog"></div>
+    <div id="catalog" class="catalog-list"></div>
   </aside>
 </div>
 <script id="model-data" type="application/json">{{ model_json|safe }}</script>

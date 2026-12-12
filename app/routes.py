@@ -8,10 +8,13 @@ from flask import (flash, jsonify, redirect, render_template, request,
 
 import auth
 import backup as backup_mod
+import homelab
 from caddy_client import CaddyError, ValidationError
 from caddyfile import ParseError, apply_model, parse
 from catalog import CATALOG, catalog_counts
-from config_service import SaveError, diff_summary
+from config_service import (SaveError, changes_label,
+                            diff_summary,
+                            format_backup_time)
 from pihole import PiholeClient, extract_hostnames
 
 
@@ -41,6 +44,39 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         return PiholeClient(
             values["url"], values["password"],
             timeout=cfg.pihole_timeout), values
+
+    # --- Homelab domain / panel certificate -------------------------------
+    def homelab_settings():
+        stored = store.get_settings("homelab_")
+        stored_host = store.get_settings("panel_")
+        try:
+            domain = homelab.normalize_domain(
+                stored.get("homelab_domain", cfg.homelab_domain))
+        except ValueError:
+            domain = ""
+        try:
+            hostname = homelab.normalize_hostname(
+                stored_host.get("panel_hostname", cfg.panel_hostname))
+        except ValueError:
+            hostname = ""
+        if not hostname:
+            hostname = homelab.default_panel_hostname()
+        return {"domain": domain, "panel_hostname": hostname,
+                "panel_fqdn": homelab.panel_fqdn(hostname, domain)}
+
+    def cert_status():
+        values = homelab_settings()
+        info = homelab.cert_info(cfg.tls_cert)
+        return {
+            "fingerprint": auth.cert_fingerprint(cfg.tls_cert),
+            "sans": info["sans"] if info else [],
+            "expiry": info["expiry"] if info else "",
+            "diverges": homelab.cert_diverges(
+                cfg.tls_cert, cfg.host_ip, values["panel_hostname"],
+                values["domain"]),
+            "desired_sans": homelab.desired_sans(
+                cfg.host_ip, values["panel_hostname"], values["domain"]),
+        }
 
     def dns_statuses(hostnames):
         """Per-hostname Pi-hole status; never raises."""
@@ -185,7 +221,8 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             password = request.form.get("password", "")
             candidate = auth.password_candidate(password)
             if candidate == password and bcrypt.check_password_hash(
-                    password_hash, candidate):
+                    auth.effective_password_hash(store, password_hash),
+                    candidate):
                 store.clear_login_state(ip)
                 auth.start_session(store, now)
                 return redirect(url_for("dashboard"))
@@ -234,18 +271,24 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             snippets=document.snippets(),
             backup_count=len(service.list_backups()),
             pihole=pihole_info,
+            homelab=homelab_settings(),
+            cert=cert_status(),
+            password_changed=auth.password_changed_in_panel(store),
             fingerprint=auth.cert_fingerprint(cfg.tls_cert))
 
     def _editor_context():
         values = pihole_settings()
+        home = homelab_settings()
         return {
             "catalog_json": json.dumps(CATALOG),
             "panel_json": json.dumps({
                 "pihole_configured": values["configured"],
                 "record_ip": values["record_ip"],
                 "catalog_counts": catalog_counts(),
+                "homelab_domain": home["domain"],
             }),
             "pihole_configured": values["configured"],
+            "homelab": home,
         }
 
     @app.route("/editor")
@@ -286,9 +329,19 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             flash(str(exc), "error")
             return redirect(url_for("history"))
         current, _exists = service.read_current()
+        summary = diff_summary(current, content)
+        match = name.split(".", 1)[1].rsplit(".", 1)[0] \
+            if name.count(".") >= 2 else ""
+        label, relative = format_backup_time(
+            match.rsplit(".", 1)[0] + "Z"
+            if match and not match.endswith("Z") else match)
         return render_template(
             "backup_view.html", name=name, content=content,
-            summary=diff_summary(current, content))
+            label=label, relative=relative,
+            changes=changes_label(summary["added"],
+                                  summary["removed"]),
+            diff_lines=summary["diff"].splitlines(),
+            summary=summary)
 
     @app.route("/history/<name>/restore", methods=["POST"])
     @login_required
@@ -344,6 +397,9 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             pihole={"url": values["url"],
                     "record_ip": values["record_ip"],
                     "password_set": values["password_set"]},
+            homelab=homelab_settings(),
+            cert=cert_status(),
+            password_changed=auth.password_changed_in_panel(store),
             config=cfg,
             fingerprint=auth.cert_fingerprint(cfg.tls_cert))
 
@@ -363,6 +419,99 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         backup_mod.audit(cfg.audit_log, "pihole-settings-saved",
                          f"ip={request.remote_addr}")
         flash("Pi-hole settings saved.", "success")
+        return redirect(url_for("settings_page"))
+
+    @app.route("/settings/password", methods=["POST"])
+    @login_required
+    def settings_password():
+        from flask import session as flask_session
+        ip = request.remote_addr or "unknown"
+        now = time.time()
+        if store.locked_until(ip, now) > now:
+            flash("Too many wrong passwords; try again later.",
+                  "error")
+            return redirect(url_for("settings_page"))
+        current = request.form.get("current_password", "")
+        new = request.form.get("new_password", "")
+        confirm = request.form.get("confirm_password", "")
+        candidate = auth.password_candidate(current)
+        if candidate != current or not bcrypt.check_password_hash(
+                auth.effective_password_hash(store, password_hash),
+                candidate):
+            # Wrong current password counts toward the login lockout.
+            store.record_failure(
+                ip, now, auth.MAX_LOGIN_ATTEMPTS,
+                auth.LOCKOUT_SECONDS, auth.LOCKOUT_SECONDS)
+            backup_mod.audit(cfg.audit_log, "password-change-denied",
+                             f"ip={ip}")
+            flash("Current password is incorrect.", "error")
+            return redirect(url_for("settings_page"))
+        error = auth.validate_new_password(current, new, confirm)
+        if error:
+            flash(error, "error")
+            return redirect(url_for("settings_page"))
+        store.set_setting(
+            auth.PASSWORD_HASH_SETTING,
+            bcrypt.generate_password_hash(new).decode("utf-8"))
+        store.delete_other_sessions(flask_session.get("sid"))
+        store.clear_login_state(ip)
+        backup_mod.audit(cfg.audit_log, "password-changed",
+                         f"ip={ip}")
+        flash("Password changed. Other sessions were signed out. "
+              "The ADMIN_PASSWORD env value and "
+              "/root/INITIAL_ADMIN_PASSWORD no longer work — "
+              "delete that file.", "success")
+        return redirect(url_for("settings_page"))
+
+    @app.route("/settings/homelab", methods=["POST"])
+    @login_required
+    def settings_homelab():
+        try:
+            domain = homelab.normalize_domain(
+                request.form.get("homelab_domain", ""))
+            hostname = homelab.normalize_hostname(
+                request.form.get("panel_hostname", ""))
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("settings_page"))
+        store.set_setting("homelab_domain", domain)
+        store.set_setting("panel_hostname", hostname)
+        backup_mod.audit(cfg.audit_log, "homelab-settings-saved",
+                         f"domain={domain or '-'} "
+                         f"ip={request.remote_addr}")
+        flash("Homelab settings saved.", "success")
+        if homelab.cert_diverges(
+                cfg.tls_cert, cfg.host_ip,
+                hostname or homelab.default_panel_hostname(), domain):
+            flash("The panel certificate does not cover the new "
+                  "hostname yet — regenerate it below, then restart "
+                  "the panel service.", "warning")
+        return redirect(url_for("settings_page"))
+
+    @app.route("/settings/cert/regenerate", methods=["POST"])
+    @login_required
+    def settings_cert_regenerate():
+        if request.form.get("confirm") != "1":
+            flash("Certificate regeneration needs explicit "
+                  "confirmation.", "error")
+            return redirect(url_for("settings_page"))
+        values = homelab_settings()
+        try:
+            sans, _backups = homelab.regenerate_cert(
+                cfg.tls_cert, cfg.tls_key, cfg.host_ip,
+                values["panel_hostname"], values["domain"])
+        except RuntimeError as exc:
+            flash(f"Certificate regeneration failed: {exc}. "
+                  "The old certificate is untouched.", "error")
+            return redirect(url_for("settings_page"))
+        backup_mod.audit(cfg.audit_log, "cert-regenerated",
+                         f"sans={','.join(sans)} "
+                         f"ip={request.remote_addr}")
+        flash("New certificate generated for "
+              + ", ".join(sans)
+              + ". Restart the panel service to use it "
+              "(systemctl restart caddy-panel), then verify the new "
+              "fingerprint in your browser.", "success")
         return redirect(url_for("settings_page"))
 
     @app.route("/backup")

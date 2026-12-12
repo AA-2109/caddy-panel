@@ -5,6 +5,9 @@
 document.addEventListener("DOMContentLoaded", () => {
   const model = JSON.parse(document.getElementById("model-data").textContent);
   const catalog = JSON.parse(document.getElementById("catalog-data").textContent);
+  const panel = JSON.parse(
+    document.getElementById("panel-data").textContent);
+  const homelabDomain = panel.homelab_domain || "";
   const treeEl = document.getElementById("tree");
   const resultEl = document.getElementById("result");
   const removedHosts = new Set();
@@ -30,6 +33,39 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.type = "button";
     btn.addEventListener("click", onClick);
     return btn;
+  }
+  // Quiet icon action (move/delete): muted until hovered, destructive
+  // ones only turn red on hover.
+  function iconButton(glyph, title, danger, onClick) {
+    const btn = el("button",
+      "icon-btn" + (danger ? " danger-hover" : ""), glyph);
+    btn.type = "button";
+    btn.title = title;
+    btn.setAttribute("aria-label", title);
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+  function nodeActions(node, parent, onDelete) {
+    const siblings = parent ? parent.children : model.children;
+    const index = siblings.indexOf(node);
+    const wrap = el("span", "actions");
+    wrap.append(
+      iconButton("↑", "Move up", false, () => {
+        if (index > 0) {
+          siblings.splice(index, 1);
+          siblings.splice(index - 1, 0, node);
+          render();
+        }
+      }),
+      iconButton("↓", "Move down", false, () => {
+        if (index < siblings.length - 1) {
+          siblings.splice(index, 1);
+          siblings.splice(index + 1, 0, node);
+          render();
+        }
+      }),
+      iconButton("×", "Delete", true, onDelete));
+    return wrap;
   }
   function newNode(kind, name, header) {
     uid += 1;
@@ -63,9 +99,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function addSelect(entries, label, onAdd) {
-    const wrap = el("span");
     const select = document.createElement("select");
-    select.style.width = "auto";
+    select.className = "add-select";
+    select.setAttribute("aria-label", label);
     const placeholder = el("option", "", label);
     placeholder.value = "";
     select.appendChild(placeholder);
@@ -78,7 +114,8 @@ document.addEventListener("DOMContentLoaded", () => {
         groups.set(group, optgroup);
         select.appendChild(optgroup);
       }
-      const option = el("option", "", entry.name + " — " + (entry.description || ""));
+      const option = el("option", "", entry.name);
+      option.title = entry.description || "";
       option.value = entry.scope + "\n" + entry.name;
       groups.get(group).appendChild(option);
     });
@@ -90,15 +127,14 @@ document.addEventListener("DOMContentLoaded", () => {
       if (entry) onAdd(entry);
       select.value = "";
     });
-    wrap.appendChild(select);
-    return wrap;
+    return select;
   }
 
   function renderArgs(node, entry, container) {
     const specs = entry && entry.args && entry.args.length ? entry.args : null;
     const wrap = el("div", "args");
     if (!specs) {
-      const field = el("div");
+      const field = el("div", "field");
       field.appendChild(el("label", "", "Arguments"));
       const input = document.createElement("input");
       input.value = (node.args || []).join(" ");
@@ -109,21 +145,11 @@ document.addEventListener("DOMContentLoaded", () => {
       field.appendChild(input);
       wrap.appendChild(field);
     } else {
-      const values = [];
-      let index = 0;
-      specs.forEach((spec, i) => {
-        if (spec.repeatable && i === specs.length - 1) {
-          values.push((node.args || []).slice(index).join(" "));
-        } else {
-          values.push((node.args || [])[index] || "");
-          index += 1;
-        }
-      });
-      const extra = (node.args || []).length >
-        specs.filter((s) => !s.repeatable).length +
-        (specs.some((s) => s.repeatable) ? 0 : 0) &&
-        !specs.some((s) => s.repeatable)
-        ? (node.args || []).slice(specs.length).join(" ") : "";
+      // Optional leading matcher/name specs only consume an argument
+      // when it actually is one (see mapArgsToSpecs in catalog.js):
+      // `reverse_proxy 192.168.100.52:32400` is an upstream, not a
+      // matcher.
+      const {values, extra} = mapArgsToSpecs(specs, node.args || []);
       const rebuild = () => {
         const args = [];
         wrap.querySelectorAll("input[data-arg]").forEach((input) => {
@@ -138,11 +164,11 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         node.args = args;
       };
+      const optionalEmpty = [];
       specs.forEach((spec, i) => {
-        const field = el("div");
+        const field = el("div", "field");
         field.appendChild(el("label", "",
-          spec.name + (spec.required ? " *" : "") +
-          (spec.help ? " — " + spec.help : "")));
+          spec.name.replace(/_/g, " ") + (spec.required ? " *" : "")));
         const input = document.createElement("input");
         input.value = values[i] || "";
         input.placeholder = spec.placeholder || "";
@@ -150,9 +176,29 @@ document.addEventListener("DOMContentLoaded", () => {
         if (spec.repeatable) input.dataset.repeatable = "1";
         input.addEventListener("input", rebuild);
         field.appendChild(input);
-        wrap.appendChild(field);
+        if (spec.help) field.appendChild(el("div", "hint", spec.help));
+        else if (spec.name === "matcher") {
+          field.appendChild(el("div", "hint",
+            "Optional: @name, /path/* or *"));
+        }
+        // Empty optional fields (matcher, value, ...) stay hidden
+        // behind a toggle so the common case is just the real args.
+        if (!spec.required && !values[i]) optionalEmpty.push(field);
+        else wrap.appendChild(field);
       });
-      const extraField = el("div");
+      if (optionalEmpty.length) {
+        const names = optionalEmpty.map((f) =>
+          f.querySelector("label").textContent.toLowerCase());
+        const toggle = button("+ " + names.join(", "),
+          "ghost small extra-toggle", () => {
+            optionalEmpty.forEach((f) => toggle.before(f));
+            toggle.remove();
+            const first = optionalEmpty[0].querySelector("input");
+            if (first) first.focus();
+          });
+        wrap.appendChild(toggle);
+      }
+      const extraField = el("div", "field");
       extraField.appendChild(el("label", "", "Extra arguments"));
       const extraInput = document.createElement("input");
       extraInput.value = extra;
@@ -160,7 +206,14 @@ document.addEventListener("DOMContentLoaded", () => {
       extraInput.placeholder = "anything not covered above";
       extraInput.addEventListener("input", rebuild);
       extraField.appendChild(extraInput);
-      wrap.appendChild(extraField);
+      if (extra) {
+        wrap.appendChild(extraField);
+      } else {
+        const toggle = button("+ extra arguments",
+          "ghost small extra-toggle",
+          () => { toggle.replaceWith(extraField); extraInput.focus(); });
+        wrap.appendChild(toggle);
+      }
     }
     container.appendChild(wrap);
   }
@@ -168,14 +221,31 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderNode(node, parent, scope) {
     if (node.kind === "trivia") {
       const row = el("div", "trivia");
-      const input = document.createElement("input");
-      input.value = (node.text || "").trim();
-      input.placeholder = "# comment (blank line if empty)";
-      input.addEventListener("input", () => { node.text = input.value; });
-      row.append(input, button("Delete", "danger small", () => {
+      const text = (node.text || "").trim();
+      const label = el("span", "comment-text" + (text ? "" : " blank"),
+        text || "blank line");
+      label.title = "Click to edit";
+      label.addEventListener("click", () => {
+        const input = document.createElement("input");
+        input.value = text;
+        input.placeholder = "# comment (blank line if empty)";
+        input.addEventListener("input", () => { node.text = input.value; });
+        input.addEventListener("blur", render);
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === "Escape") {
+            input.blur();
+          }
+        });
+        label.replaceWith(input);
+        input.focus();
+        input.select();
+      });
+      const actions = el("span", "actions");
+      actions.appendChild(iconButton("×", "Delete", true, () => {
         parent.children = parent.children.filter((c) => c !== node);
         render();
       }));
+      row.append(label, actions);
       return row;
     }
     const card = el("div", "node " + node.kind);
@@ -183,55 +253,73 @@ document.addEventListener("DOMContentLoaded", () => {
     const entry = node.kind === "directive" || node.kind === "matcher"
       ? findEntry(scope, node.name) : null;
     if (node.kind === "global") {
-      head.appendChild(el("span", "name", "{ global options }"));
+      head.appendChild(el("span", "kind", "Global"));
+      head.appendChild(el("span", "grow mono", "{ global options }"));
     } else if (node.kind === "site" || node.kind === "snippet") {
-      head.appendChild(el("span", "name",
-        node.kind === "site" ? "site" : "snippet"));
+      head.appendChild(el("span", "kind",
+        node.kind === "site" ? "Site" : "Snippet"));
       const input = document.createElement("input");
-      input.style.width = "auto";
-      input.style.flex = "1";
+      input.className = "site-address grow";
       input.value = node.kind === "site" ? node.header : node.name;
       input.placeholder = node.kind === "site"
-        ? "example.com, app.home.lan:8443" : "snippet-name";
+        ? (homelabDomain ? "plex" : "example.com, app.home.lan:8443")
+        : "snippet-name";
+      input.setAttribute("aria-label",
+        node.kind === "site" ? "Site addresses" : "Snippet name");
+      const preview = el("span", "desc");
+      const updatePreview = () => {
+        if (node.kind !== "site" || !homelabDomain) return;
+        const applied = applyHomelabDomain(input.value, homelabDomain);
+        preview.textContent = applied && applied !== input.value.trim()
+          ? "→ " + applied : "";
+      };
       input.addEventListener("input", () => {
-        if (node.kind === "site") node.header = input.value;
-        else { node.name = input.value; node.header = "(" + input.value + ")"; }
+        if (node.kind === "site") {
+          // Saved address gets the homelab suffix; the field keeps
+          // showing what was typed until blur re-renders it in full.
+          node.header = applyHomelabDomain(input.value, homelabDomain);
+          updatePreview();
+        } else {
+          node.name = input.value;
+          node.header = "(" + input.value + ")";
+        }
+      });
+      input.addEventListener("blur", () => {
+        if (node.kind === "site" && homelabDomain &&
+            input.value.trim() !== node.header) render();
       });
       head.appendChild(input);
+      if (node.kind === "site" && homelabDomain) {
+        head.appendChild(preview);
+        updatePreview();
+      }
     } else {
       const nameInput = document.createElement("input");
-      nameInput.style.width = "auto";
+      nameInput.className = "directive-name";
       nameInput.value = node.name;
-      nameInput.addEventListener("input", () => { node.name = nameInput.value; });
+      nameInput.setAttribute("aria-label", "Directive name");
+      nameInput.addEventListener("input", () => {
+        node.name = nameInput.value;
+      });
       head.appendChild(nameInput);
-      if (entry) head.appendChild(el("span", "desc", entry.description || ""));
+      if (entry && entry.description) {
+        const desc = el("span", "desc grow", entry.description);
+        desc.title = entry.description;
+        head.appendChild(desc);
+      } else {
+        head.appendChild(el("span", "grow"));
+      }
       if (node.opaque) {
         head.appendChild(el("span", "badge warn",
-          "preserved verbatim (heredoc/continuation)"));
+          "preserved verbatim"));
       }
     }
-    const siblings = parent ? parent.children : model.children;
-    const index = siblings.indexOf(node);
-    head.append(
-      button("↑", "secondary small", () => {
-        if (index > 0) {
-          siblings.splice(index, 1);
-          siblings.splice(index - 1, 0, node);
-          render();
-        }
-      }),
-      button("↓", "secondary small", () => {
-        if (index < siblings.length - 1) {
-          siblings.splice(index, 1);
-          siblings.splice(index + 1, 0, node);
-          render();
-        }
-      }),
-      button("Delete", "danger small", () => {
-        hostnamesOf(node).forEach((h) => removedHosts.add(h));
-        siblings.splice(index, 1);
-        render();
-      }));
+    head.appendChild(nodeActions(node, parent, () => {
+      hostnamesOf(node).forEach((h) => removedHosts.add(h));
+      const siblings = parent ? parent.children : model.children;
+      siblings.splice(siblings.indexOf(node), 1);
+      render();
+    }));
     card.appendChild(head);
 
     if ((node.kind === "directive" || node.kind === "matcher") &&
@@ -258,12 +346,12 @@ document.addEventListener("DOMContentLoaded", () => {
         "+ Add directive…", (e) => {
           node.children.push(nodeFromEntry(e)); render();
         }));
-      toolbar.appendChild(button("+ Matcher definition", "secondary small", () => {
+      toolbar.appendChild(button("+ Matcher definition", "ghost small", () => {
         const matcher = newNode("matcher", "@matcher");
         matcher.args = ["path", "/example/*"];
         node.children.push(matcher); render();
       }));
-      toolbar.appendChild(button("+ Comment", "secondary small", () => {
+      toolbar.appendChild(button("+ Comment", "ghost small", () => {
         const trivia = newNode("trivia");
         trivia.text = "# comment";
         node.children.push(trivia); render();
@@ -285,7 +373,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (node.kind === "directive" || node.kind === "matcher") {
       toolbar.appendChild(button(
         node.block ? "Remove block" : "Add block { }",
-        "secondary small", () => {
+        "ghost small", () => {
           node.block = !node.block;
           if (!node.block) node.children = [];
           render();
@@ -304,7 +392,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }));
     }
     toolbar.appendChild(button("+ Site block", "secondary", () => {
-      const site = newNode("site", "", "app.home.lan");
+      const site = newNode("site", "",
+        homelabDomain ? "" : "app.home.lan");
       const proxy = findEntry("site", "reverse_proxy");
       if (proxy) {
         const node = nodeFromEntry(proxy);
@@ -373,7 +462,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } else if (entry.scope === "site" || entry.scope === "matcher") {
       let site = model.children.find((c) => c.kind === "site");
       if (!site) {
-        site = newNode("site", "", "app.home.lan");
+        site = newNode("site", "", homelabDomain ? "" : "app.home.lan");
         model.children.push(site);
       }
       site.children.push(nodeFromEntry(entry));

@@ -1,24 +1,26 @@
 {% extends "base.html" %}
 {% block title %}Raw Caddyfile · Caddy Panel{% endblock %}
 {% block content %}
-<h1>Raw Caddyfile</h1>
-<p class="muted">Edit the file directly. Click any option in the reference panel to insert a template at the cursor. Saving validates first, backs up the current file, reloads Caddy, and rolls back automatically if Caddy rejects the new config.</p>
-<div class="toolbar">
+<div class="page-head">
+  <h1>Raw Caddyfile</h1>
+  <p class="sub">Edit the file directly. Click any option in the reference panel to insert a template at the cursor. Saving validates first, backs up the current file, reloads Caddy, and rolls back automatically if Caddy rejects the new config.</p>
+</div>
+<div class="toolbar editor-toolbar">
   <button id="validate-btn" class="secondary" type="button">Validate</button>
   <button id="save-btn" type="button">Save &amp; reload Caddy</button>
-  <label class="checkbox"><input type="checkbox" id="dns-add" checked> Add site hostnames to Pi-hole local DNS{% if not pihole_configured %} (Pi-hole not configured){% endif %}</label>
+  <label class="checkbox"><input type="checkbox" id="dns-add" checked> Add site hostnames{% if homelab.domain %} (e.g. plex.{{ homelab.domain }}){% endif %} to Pi-hole local DNS{% if not pihole_configured %} (Pi-hole not configured){% endif %}</label>
   <label class="checkbox"><input type="checkbox" id="dns-remove" checked> Remove Pi-hole records for deleted sites</label>
 </div>
 <div id="result" class="result"></div>
 <div class="layout">
   <section class="card">
-    <h2>{{ caddyfile_path }}</h2>
+    <h2 class="mono break">{{ caddyfile_path }}</h2>
     <textarea id="raw-text" rows="34" spellcheck="false">{{ text }}</textarea>
   </section>
   <aside class="card catalog">
     <h2>All Caddy options</h2>
     <input id="catalog-search" type="search" placeholder="Search directives, options, matchers…">
-    <div id="catalog"></div>
+    <div id="catalog" class="catalog-list"></div>
   </aside>
 </div>
 <script id="catalog-data" type="application/json">{{ catalog_json|safe }}</script>

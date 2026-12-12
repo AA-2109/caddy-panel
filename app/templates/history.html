@@ -1,20 +1,33 @@
 {% extends "base.html" %}
 {% block title %}History · Caddy Panel{% endblock %}
 {% block content %}
-<h1>Configuration history</h1>
-<p class="muted">A timestamped backup is made before every successful save (last {{ backup_keep }} kept). Restoring goes through the same validate → backup → reload → rollback pipeline.</p>
+<div class="page-head"><h1>Configuration history</h1>
+<p class="sub">A backup is made before every successful save (last {{ backup_keep }} kept). Restoring goes through the same validate → backup → reload → rollback pipeline, so the current config is backed up first.</p></div>
 <section class="card">
 {% if backups %}
-<table><tr><th>Backup</th><th>Size</th><th>Diff vs current</th><th></th></tr>
+<div class="table-wrap"><table class="history-table">
+<tr><th>Backup</th><th>Changes</th><th>Size</th><th></th></tr>
 {% for backup in backups %}
-<tr><td><code>{{ backup.name }}</code><br><span class="muted small">{{ backup.timestamp }}</span></td>
-<td>{{ backup.size }} B</td>
-<td class="small">+{{ backup.added_vs_current }} / −{{ backup.removed_vs_current }} lines</td>
-<td><a class="btn secondary small" href="{{ url_for('backup_view', name=backup.name) }}">View</a>
-<form method="post" action="{{ url_for('backup_restore', name=backup.name) }}" style="display:inline" onsubmit="return confirm('Restore this backup? The current config is backed up first.')">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<button class="small" type="submit">Restore</button></form></td></tr>
-{% endfor %}</table>
-{% else %}<p class="muted">No backups yet. The first save creates one.</p>{% endif %}
+<tr>
+  <td><strong>{{ backup.label }}</strong>{% if backup.relative %} <span class="muted">· {{ backup.relative }}</span>{% endif %}
+      <br><span class="muted small mono">{{ backup.name }}</span></td>
+  <td class="small">{{ backup.changes_label }}</td>
+  <td class="small nowrap">{{ backup.size_label }}</td>
+  <td class="actions-cell"><span class="row-actions">
+    <a class="btn ghost small" href="{{ url_for('backup_view', name=backup.name) }}">View diff</a>
+    <form method="post" action="{{ url_for('backup_restore', name=backup.name) }}" onsubmit="return confirm('Restore the backup from {{ backup.label }}? The current config is backed up first.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="secondary small" type="submit">Restore</button>
+    </form>
+  </span></td>
+</tr>
+{% endfor %}</table></div>
+{% else %}
+<div class="empty-state">
+  <p><strong>No backups yet.</strong></p>
+  <p class="muted">The first time you save a change in the editor, the previous configuration is backed up here — up to {{ backup_keep }} versions, each restorable in one click.</p>
+  <a class="btn secondary" href="{{ url_for('editor') }}">Open the editor</a>
+</div>
+{% endif %}
 </section>
 {% endblock %}

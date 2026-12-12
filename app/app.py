@@ -38,6 +38,12 @@ def create_app(overrides=None):
 
     store = StateStore(cfg.state_db)
     store.initialize()
+    if cfg.reset_admin_password:
+        # Documented recovery path: clear the panel-changed password
+        # hash so ADMIN_PASSWORD from the env works again. The flag
+        # should be removed after one start (see SECURITY.md).
+        store.set_setting(auth.PASSWORD_HASH_SETTING, None)
+        store.delete_other_sessions(None)
     os.makedirs(cfg.backup_dir, exist_ok=True)
     client = CaddyClient(cfg.caddy_admin_url, cfg.caddy_bin)
     service = ConfigService(

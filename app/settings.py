@@ -40,6 +40,9 @@ class AppConfig:
     pihole_timeout: float
     caddy_data_dir: str
     audit_log: str
+    homelab_domain: str = ""
+    panel_hostname: str = ""
+    reset_admin_password: bool = False
 
     @classmethod
     def from_env(cls, overrides=None):
@@ -75,6 +78,13 @@ class AppConfig:
                 "/var/lib/caddy/.local/share/caddy"),
             "audit_log": os.getenv(
                 "AUDIT_LOG", os.path.join(DATA_DIR, "audit.log")),
+            # Homelab domain suffix (e.g. home.arpa): new single-label
+            # sites get it appended; panel cert SAN includes
+            # <panel_hostname>.<domain>. Empty = feature off.
+            "homelab_domain": os.getenv("HOMELAB_DOMAIN", "").strip(),
+            "panel_hostname": os.getenv("PANEL_HOSTNAME", "").strip(),
+            "reset_admin_password": os.getenv(
+                "RESET_ADMIN_PASSWORD", "").strip() in ("1", "true"),
         }
         if overrides:
             values.update(overrides)

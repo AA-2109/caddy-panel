@@ -21,12 +21,36 @@ your LAN only; never port-forward it.
   policy, and a restrictive CSP (no inline scripts, no external
   resources).
 
+## Admin password
+
+`ADMIN_PASSWORD` from the environment is only the bootstrap
+password. Changing it in Settings stores a bcrypt hash in the state
+DB (mode 0600) which takes precedence; the env value and
+`/root/INITIAL_ADMIN_PASSWORD` stop working and the latter should
+be deleted. A change signs out all other sessions, is audit-logged,
+and wrong current-password attempts count toward the login lockout.
+Recovery if forgotten: set `ADMIN_PASSWORD` to a new value plus
+`RESET_ADMIN_PASSWORD=1` in the env file and restart once — the
+stored hash is cleared, all sessions are signed out, and the env
+password works again. Remove the flag afterwards; anyone with root
+in the container could do this anyway, which is the trust boundary.
+
 ## Transport
 
 The panel serves HTTPS with a self-signed certificate generated on
-first start (SAN from `HOST_IP`), stored mode 0600. Verify the
-SHA-256 fingerprint shown on the dashboard / in the service log
-before trusting it on a new device. If you front the panel with
+first start, stored mode 0600. Its SANs cover `localhost`, the
+panel hostname, `<PANEL_HOSTNAME>.<HOMELAB_DOMAIN>` (when a homelab
+domain is set, e.g. `caddy-panel.home.arpa`) and `HOST_IP`, so the
+name matches — but self-signed still warns in browsers until you
+trust it. Verify the SHA-256 fingerprint shown on the dashboard
+(names and expiry are listed there too) / in the service log before
+trusting it on a new device, then import the certificate into your
+devices' trust stores if you want the warning gone. Changing the
+homelab domain or panel hostname does not silently replace the
+certificate: the panel warns that the cert does not cover the new
+name and regenerates only on an explicit, confirmed button press
+(old files kept as `.bak`, service restart required). A
+user-supplied certificate is never overwritten without that press. If you front the panel with
 Caddy itself for a real certificate, firewall the panel's own port
 to localhost/LAN so the self-signed endpoint isn't reachable
 directly.

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Backup · Caddy Panel{% endblock %}
 {% block content %}
-<h1>Backup</h1>
-<p class="muted">Two separate archives, as they restore into two different systems. Both downloads require login and are written to the panel audit log.</p>
+<div class="page-head"><h1>Backup</h1>
+<p class="sub">Two separate archives, as they restore into two different systems. Both downloads require login and are written to the panel audit log.</p></div>
 <div class="grid">
   <section class="card">
     <h2>Caddy configuration archive</h2>
@@ -11,7 +11,7 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label class="checkbox"><input type="checkbox" name="include_certs" value="1">
         Also include TLS certificates, private keys and ACME account data</label>
-      <p class="small" style="color:var(--warn)"><strong>Warning:</strong> with the box checked, the archive contains <strong>private keys</strong>. Anyone with the file can impersonate your sites. Store it encrypted and never share it. Unchecked (default), no keys or certificates are included.</p>
+      <div class="callout"><strong>Warning:</strong> with the box checked, the archive contains <strong>private keys</strong>. Anyone with the file can impersonate your sites. Store it encrypted and never share it. Unchecked (default), no keys or certificates are included.</div>
       <button type="submit">Download caddy-config archive (.tar.gz)</button>
     </form>
   </section>

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Pi-hole DNS · Caddy Panel{% endblock %}
 {% block content %}
-<h1>Pi-hole local DNS</h1>
+<div class="page-head"><h1>Pi-hole local DNS</h1>
+<p class="sub">Local DNS records for your Caddy hostnames, managed through the Pi-hole API.</p></div>
 {% if not pihole.configured %}
 <section class="card"><p>Pi-hole is not configured yet. Add its URL and password/app-password in <a href="{{ url_for('settings_page') }}">Settings</a>, then Caddy site hostnames can be added to local DNS automatically.</p></section>
 {% else %}
@@ -15,31 +16,31 @@
 
 <section class="card"><h2>Caddy hosts</h2>
 {% if host_statuses %}
-<table><tr><th>Hostname</th><th>DNS status</th><th></th></tr>
+<div class="table-wrap"><table><tr><th>Hostname</th><th>DNS status</th><th></th></tr>
 {% for item in host_statuses %}<tr><td><code>{{ item.hostname }}</code></td>
 <td>{% if item.status == "present" %}<span class="badge ok">present</span>
 {% elif item.status == "missing" %}<span class="badge warn">missing</span>
 {% elif item.status == "elsewhere" %}<span class="badge warn">points elsewhere ({{ item.current }})</span>
 {% else %}<span class="badge">{{ item.status }}</span>{% endif %}</td>
 <td>{% if item.status in ("missing", "elsewhere") %}<button class="small secondary dns-fix" data-hostname="{{ item.hostname }}">{{ "Add" if item.status == "missing" else "Fix" }}</button>{% endif %}</td></tr>{% endfor %}
-</table>
+</table></div>
 {% else %}<p class="muted">No hostnames found in Caddy site addresses.</p>{% endif %}
 </section>
 
 <section class="card"><h2>Local DNS records</h2>
 {% if records %}
-<table><tr><th>Hostname</th><th>IP / target</th><th>Type</th><th></th></tr>
+<div class="table-wrap"><table><tr><th>Hostname</th><th>IP / target</th><th>Type</th><th></th></tr>
 {% for record in records %}<tr><td><code>{{ record.hostname }}</code></td><td>{{ record.ip or record.target }}</td><td>{{ record.kind }}</td>
-<td><button class="small danger dns-delete" data-hostname="{{ record.hostname }}" data-ip="{{ record.ip }}" data-kind="{{ record.kind }}" data-target="{{ record.target or '' }}">Delete</button></td></tr>{% endfor %}
-</table>
+<td><button class="small ghost dns-delete" title="Delete record" data-hostname="{{ record.hostname }}" data-ip="{{ record.ip }}" data-kind="{{ record.kind }}" data-target="{{ record.target or '' }}">Delete</button></td></tr>{% endfor %}
+</table></div>
 {% else %}<p class="muted">No local records returned by Pi-hole.</p>{% endif %}
 <h3>Add record manually</h3>
 <form id="add-record-form">
   <div class="args">
-    <div><label>Hostname</label><input name="hostname" placeholder="app.home.lan" required></div>
-    <div><label>IP address</label><input name="ip" placeholder="{{ pihole.record_ip }}" value="{{ pihole.record_ip }}"></div>
+    <div class="field"><label>Hostname</label><input name="hostname" placeholder="app.home.lan" required></div>
+    <div class="field"><label>IP address</label><input name="ip" placeholder="{{ pihole.record_ip }}" value="{{ pihole.record_ip }}"></div>
   </div>
-  <button type="submit">Add record</button>
+  <div class="toolbar"><button type="submit">Add record</button></div>
 </form>
 </section>
 {% endif %}

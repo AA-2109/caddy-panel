@@ -138,3 +138,35 @@ def start_session(store, now=None):
 def end_session(store):
     store.delete_session(session.get("sid"))
     session.clear()
+
+
+# --- admin password (env bootstrap, DB override) --------------------------
+# ADMIN_PASSWORD from the environment is the initial password. Once
+# changed in Settings, the bcrypt hash in the state DB takes
+# precedence and the env value no longer logs in. Recovery: set
+# RESET_ADMIN_PASSWORD=1 (with ADMIN_PASSWORD set to the desired
+# password) and restart once; the DB hash is cleared and the env
+# password works again. Remove the flag afterwards.
+PASSWORD_HASH_SETTING = "admin_password_hash"
+
+
+def effective_password_hash(store, env_password_hash):
+    """DB-stored hash wins; env hash is the bootstrap fallback."""
+    return store.get_setting(PASSWORD_HASH_SETTING) or env_password_hash
+
+
+def password_changed_in_panel(store):
+    return bool(store.get_setting(PASSWORD_HASH_SETTING))
+
+
+def validate_new_password(current, new, confirm):
+    """Error message for a proposed password change, or None."""
+    if len(new or "") < 12:
+        return "New password must be at least 12 characters."
+    if len(new.encode("utf-8")) > 72:
+        return "New password must be at most 72 bytes (bcrypt limit)."
+    if new != confirm:
+        return "New password and confirmation do not match."
+    if new == current:
+        return "New password must differ from the current one."
+    return None

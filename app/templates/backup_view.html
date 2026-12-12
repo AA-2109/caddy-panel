@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Backup · Caddy Panel{% endblock %}
+{% block title %}Backup {{ label }} · Caddy Panel{% endblock %}
 {% block content %}
-<h1>{{ name }}</h1>
+<div class="page-head"><h1>Backup from {{ label }}{% if relative %} <span class="muted">· {{ relative }}</span>{% endif %}</h1>
+<p class="sub mono break">{{ name }}</p></div>
 <div class="toolbar">
   <a class="btn secondary" href="{{ url_for('history') }}">Back to history</a>
   <form method="post" action="{{ url_for('backup_restore', name=name) }}" onsubmit="return confirm('Restore this backup? The current config is backed up first.')">
@@ -9,7 +10,12 @@
     <button type="submit">Restore this backup</button>
   </form>
 </div>
-<section class="card"><h2>Diff vs current (+{{ summary.added }} / −{{ summary.removed }})</h2>
-<pre class="diff">{{ summary.diff or "(identical to current)" }}</pre></section>
-<section class="card"><h2>Content</h2><pre class="diff">{{ content }}</pre></section>
+<section class="card"><h2>Difference from current</h2>
+<p class="muted small">{{ changes }}. Lines with <span class="diff-add-key">+</span> are only in this backup; <span class="diff-del-key">−</span> lines are only in the current config.</p>
+{% if diff_lines %}
+<pre class="diff">{% for line in diff_lines %}<span class="{% if line.startswith('+') and not line.startswith('+++') %}diff-add{% elif line.startswith('-') and not line.startswith('---') %}diff-del{% elif line.startswith('@@') %}diff-hunk{% endif %}">{{ line }}</span>
+{% endfor %}</pre>
+{% else %}<p class="muted">Identical to the current configuration.</p>{% endif %}
+</section>
+<section class="card"><h2>Full content</h2><pre class="diff">{{ content }}</pre></section>
 {% endblock %}
