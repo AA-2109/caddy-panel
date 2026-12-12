@@ -35,6 +35,31 @@ ENV_DIR=/etc/caddy-panel
 ENV_FILE="$ENV_DIR/caddy-panel.env"
 CADDYFILE="${CADDYFILE_PATH:-/etc/caddy/Caddyfile}"
 PORT="${CONTAINER_PORT:-8443}"
+# Initial password file lives in the state dir (service-user-owned)
+# so the panel can delete it automatically on password change.
+# Older installs used /root/INITIAL_ADMIN_PASSWORD; cleaned up below
+# once the password has been changed in the panel.
+INITIAL_PASSWORD_FILE="$STATE_DIR/INITIAL_ADMIN_PASSWORD"
+LEGACY_INITIAL_PASSWORD_FILE="/root/INITIAL_ADMIN_PASSWORD"
+
+# True if the state DB holds a panel-changed password hash.
+password_changed_in_panel() {
+    local db="$1"
+    [[ -f "$db" ]] || return 1
+    python3 - "$db" <<'PYEOF'
+import sqlite3
+import sys
+
+try:
+    conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+    row = conn.execute(
+        "SELECT value FROM app_settings WHERE key = ?",
+        ("admin_password_hash",)).fetchone()
+except sqlite3.Error:
+    sys.exit(1)
+sys.exit(0 if row and row[0] else 1)
+PYEOF
+}
 
 echo "==> Installing system packages"
 export DEBIAN_FRONTEND=noninteractive
@@ -102,6 +127,7 @@ chmod 664 "$CADDYFILE" || true
 
 echo "==> Environment file"
 HOST_IP_DETECTED="$(hostname -I 2>/dev/null | awk '{print $1}')"
+GENERATED_PASSWORD=""
 if [[ ! -f "$ENV_FILE" ]]; then
     ADMIN_PASSWORD="$(openssl rand -base64 24 | tr -d '/+=' | head -c 24)"
     SECRET_KEY="$(openssl rand -hex 32)"
@@ -130,12 +156,29 @@ PIHOLE_RECORD_IP=$HOST_IP_DETECTED
 HOMELAB_DOMAIN=
 PANEL_HOSTNAME=$(hostname -s 2>/dev/null || echo caddy-panel)
 EOF
-    echo "$ADMIN_PASSWORD" > /root/INITIAL_ADMIN_PASSWORD
-    chmod 600 /root/INITIAL_ADMIN_PASSWORD
+    echo "$ADMIN_PASSWORD" > "$INITIAL_PASSWORD_FILE"
+    chmod 600 "$INITIAL_PASSWORD_FILE"
+    GENERATED_PASSWORD="$ADMIN_PASSWORD"
     echo "    Generated initial admin password (also in" \
-        "/root/INITIAL_ADMIN_PASSWORD): $ADMIN_PASSWORD"
+        "$INITIAL_PASSWORD_FILE): $ADMIN_PASSWORD"
 else
     echo "    Keeping existing $ENV_FILE"
+fi
+# Upgrade cleanup: if the password was already changed in the
+# panel, any initial-password file is stale - remove it (the panel
+# cannot delete the legacy /root copy itself).
+STATE_DB_PATH="$(grep -E '^STATE_DB=' "$ENV_FILE" | tail -1 \
+    | cut -d= -f2- || true)"
+STATE_DB_PATH="${STATE_DB_PATH:-$STATE_DIR/state.sqlite3}"
+if password_changed_in_panel "$STATE_DB_PATH"; then
+    for stale in "$INITIAL_PASSWORD_FILE" \
+            "$LEGACY_INITIAL_PASSWORD_FILE"; do
+        if [[ -f "$stale" ]]; then
+            rm -f "$stale"
+            echo "    Removed stale initial password file $stale" \
+                "(password was changed in the panel)"
+        fi
+    done
 fi
 chmod 600 "$ENV_FILE"
 chown root:caddypanel "$ENV_FILE" || true
@@ -177,7 +220,19 @@ else
         "fail until Caddy runs with the admin API on" \
         "127.0.0.1:2019."
 fi
-echo "  Log in with the initial admin password above (or the" \
-    "existing ADMIN_PASSWORD in $ENV_FILE)."
+if [[ -n "$GENERATED_PASSWORD" ]]; then
+    echo "  Log in with the initial admin password above (also in" \
+        "$INITIAL_PASSWORD_FILE), then change it in Settings -" \
+        "the file is then deleted automatically."
+else
+    echo "  Admin password: unchanged (upgrade) - log in with your" \
+        "existing password: the one you set in the panel if you" \
+        "changed it, otherwise ADMIN_PASSWORD in $ENV_FILE" \
+        "(or $INITIAL_PASSWORD_FILE if still present)."
+    echo "  Forgotten it? Set a new ADMIN_PASSWORD and" \
+        "RESET_ADMIN_PASSWORD=1 in $ENV_FILE, restart the" \
+        "service, log in, then remove RESET_ADMIN_PASSWORD" \
+        "(see README)."
+fi
 echo "  The browser will warn about the self-signed certificate;" \
     "verify the SHA-256 fingerprint shown on the dashboard."

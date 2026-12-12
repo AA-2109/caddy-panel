@@ -64,7 +64,9 @@ export, as two separate files.
   saves `plex.home.arpa` and creates the Pi-hole record under the
   full name. Already-suffixed and other dotted names are kept as
   typed; existing sites are never rewritten. The panel's own
-  certificate covers `<PANEL_HOSTNAME>.<domain>` too (see below).
+  certificate covers `<PANEL_HOSTNAME>.<domain>` too, and saving
+  homelab settings automatically upserts a managed Caddy site for
+  the panel itself plus its Pi-hole record (see below).
 - **Auth** — single admin password (env bootstrap, changeable in
   Settings; DB hash then takes precedence), login
   lockout (5 failures → 15 minutes per IP), server-side sessions in
@@ -91,7 +93,7 @@ secrets, state, backups, and your Caddyfile. It creates a
 under `/var/lib/caddy-panel`, a generated-secrets env file at
 `/etc/caddy-panel/caddy-panel.env`, and a hardened systemd unit. It
 prints the URL and the initial admin password (also saved to
-`/root/INITIAL_ADMIN_PASSWORD`).
+`/var/lib/caddy-panel/INITIAL_ADMIN_PASSWORD`, mode 600).
 
 Open `https://<container-ip>:8443`, accept the self-signed
 certificate warning (verify the SHA-256 fingerprint shown on the
@@ -138,7 +140,10 @@ systemd unit additionally restricts writes to `/etc/caddy` and
    (`:0`, `:99999`), and duplicate site addresses. Saving with
    warnings proceeds, but the warnings are always shown.
 3. On success the current Caddyfile is copied to a timestamped
-   backup (last `BACKUP_KEEP`, default 20, are kept), the new file
+   backup (the last *Backups to keep* are retained — Settings page,
+   default 20 from `BACKUP_KEEP`, range 1–500; saving a smaller
+   number prunes immediately, and the most recent backup is never
+   deleted), the new file
    is written atomically, and Caddy is reloaded via the admin API
    (`POST /load` with the adapted JSON). If the admin API is
    unreachable, it falls back to `caddy reload --config …`. If Caddy
@@ -177,6 +182,37 @@ Set a homelab domain (e.g. `home.arpa`) and panel hostname on the
   exactly as typed. Existing Caddyfile addresses are never
   rewritten when the setting changes.
 - Pi-hole records are created for the full hostname.
+- **Panel site, automatically:** saving homelab settings upserts a
+  managed site in the Caddyfile so the panel is reachable as
+  `https://caddy-panel.home.arpa` through Caddy (with
+  `local_certs`, a name-matched internal-CA certificate instead of
+  the self-signed warning on port 8443):
+
+  ```
+  # Managed by Caddy Panel — panel address (updated from
+  # Settings → Homelab domain; edits here are overwritten)
+  caddy-panel.home.arpa {
+      reverse_proxy https://127.0.0.1:8443 {
+          transport http {
+              tls_insecure_skip_verify
+          }
+      }
+  }
+  ```
+
+  It goes through the same validate → backup → atomic write →
+  reload → rollback pipeline as editor saves, and the Pi-hole
+  record for the panel hostname is added/updated afterwards
+  (reported separately; a Pi-hole outage never blocks Caddy).
+  Changing the panel hostname or domain replaces the managed
+  site's address and cleans up the old Pi-hole record. A site you
+  wrote yourself with the same address (no managed marker) is
+  never modified — saving reports a conflict instead. Clearing
+  the domain leaves the managed site in place and says so; delete
+  it in the editor if you no longer want it. The homelab card on
+  Settings shows the managed site's status (present / missing /
+  conflict). `tls_insecure_skip_verify` only skips verification
+  for the loopback hop to the panel's self-signed certificate.
 - The panel certificate's SANs include `localhost`, the panel
   hostname, `<panel-hostname>.<domain>` (e.g.
   `caddy-panel.home.arpa`) and `HOST_IP`, so
@@ -194,11 +230,13 @@ Set a homelab domain (e.g. `home.arpa`) and panel hostname on the
 
 The initial password comes from `ADMIN_PASSWORD` (the installer
 generates one and prints it / saves it to
-`/root/INITIAL_ADMIN_PASSWORD`). Change it any time in
+`/var/lib/caddy-panel/INITIAL_ADMIN_PASSWORD`). Change it any time in
 **Settings → Admin password**: the new bcrypt hash is stored in the
 panel database and takes precedence — the env/initial password
-stops working, other sessions are signed out, and you should delete
-`/root/INITIAL_ADMIN_PASSWORD`.
+stops working, other sessions are signed out, and the initial
+password file is deleted automatically. (Older installs saved it
+to `/root/INITIAL_ADMIN_PASSWORD`; the installer removes that stale
+copy on the next upgrade once the password has been changed.)
 
 Forgotten the changed password? Edit the env file
 (`/etc/caddy-panel/caddy-panel.env`), set `ADMIN_PASSWORD` to a new
@@ -222,7 +260,7 @@ installed via `lxc/install.sh`):
 | `CADDY_ADMIN_URL` | `http://127.0.0.1:2019` | Caddy admin API (keep localhost!) |
 | `CADDY_BIN` | `caddy` | Caddy binary for adapt/reload fallback |
 | `BACKUP_DIR` | `<project>/data/backups` | Timestamped Caddyfile backups |
-| `BACKUP_KEEP` | `20` | Backups to retain |
+| `BACKUP_KEEP` | `20` | Backups to retain (1–500); initial default — the Settings → Backups to keep value overrides it once saved |
 | `STATE_DB` | `<project>/data/state.sqlite3` | Sessions/lockouts/settings |
 | `TLS_CERT` / `TLS_KEY` | `<project>/data/certs/…` | Panel HTTPS cert (generated if missing) |
 | `CADDY_DATA_DIR` | `/var/lib/caddy/.local/share/caddy` | For cert-inclusive backup |

@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from caddy_client import (AdaptUnavailable, AdminUnreachable, CaddyError,
                           ReloadRejected, ValidationError,
                           parse_adapt_errors)
+from settings import resolve_backup_keep
 
 _BACKUP_RE = re.compile(
     r"^Caddyfile\.(\d{8}T\d{6}(?:\.\d+)?Z)(?:\.(\d+))?\.bak$")
@@ -45,6 +46,39 @@ def parse_backup_timestamp(timestamp):
         return None
 
 
+def relative_label(moment, now=None):
+    """'26 minutes ago' / 'in 11 months' for an aware datetime."""
+    now = now or datetime.now(timezone.utc)
+    seconds = (now - moment).total_seconds()
+    future = seconds < 0
+    seconds = abs(seconds)
+    if seconds < 60:
+        return "in under a minute" if future else "just now"
+    for limit, divisor, unit in (
+            (3600, 60, "minute"), (86400, 3600, "hour"),
+            (86400 * 30, 86400, "day"),
+            (86400 * 365, 86400 * 30, "month"),
+            (None, 86400 * 365, "year")):
+        if limit is None or seconds < limit:
+            count = int(seconds // divisor)
+            text = f"{count} {unit}{'s' if count != 1 else ''}"
+            return f"in {text}" if future else f"{text} ago"
+    return ""
+
+
+def human_time(moment, now=None, with_seconds=False):
+    """'12 Dec 2026, 14:43 · 26 minutes ago' in local time.
+
+    The dashboard/history display format — never a raw ISO string
+    with microseconds.
+    """
+    local = moment.astimezone()
+    label = local.strftime(
+        "%d %b %Y, %H:%M:%S" if with_seconds else "%d %b %Y, %H:%M")
+    relative = relative_label(moment, now)
+    return f"{label} · {relative}" if relative else label
+
+
 def format_backup_time(timestamp, now=None):
     """(human local label, relative label) for a backup timestamp."""
     moment = parse_backup_timestamp(timestamp)
@@ -52,22 +86,20 @@ def format_backup_time(timestamp, now=None):
         return timestamp, ""
     local = moment.astimezone()
     label = local.strftime("%d %b %Y, %H:%M:%S")
-    now = now or datetime.now(timezone.utc)
-    seconds = (now - moment).total_seconds()
-    if seconds < 60:
-        relative = "just now"
-    elif seconds < 3600:
-        minutes = int(seconds // 60)
-        relative = f"{minutes} minute{'s' if minutes != 1 else ''} ago"
-    elif seconds < 86400:
-        hours = int(seconds // 3600)
-        relative = f"{hours} hour{'s' if hours != 1 else ''} ago"
-    elif seconds < 86400 * 30:
-        days = int(seconds // 86400)
-        relative = f"{days} day{'s' if days != 1 else ''} ago"
-    else:
-        relative = ""
-    return label, relative
+    return label, relative_label(moment, now)
+
+
+def format_cert_expiry(raw, now=None):
+    """openssl notAfter ('Dec 12 13:43:31 2027 GMT') -> human label."""
+    if not raw:
+        return ""
+    try:
+        moment = datetime.strptime(
+            " ".join(raw.split()), "%b %d %H:%M:%S %Y %Z").replace(
+                tzinfo=timezone.utc)
+    except ValueError:
+        return raw
+    return human_time(moment, now)
 
 
 def human_size(size):
@@ -79,15 +111,21 @@ def human_size(size):
 
 
 def changes_label(added, removed):
+    """Label for backup -> current changes (old -> new direction).
+
+    ``added`` lines exist only in the current config (added since
+    the backup); ``removed`` lines exist only in the backup
+    (deleted since the backup).
+    """
     if not added and not removed:
         return "identical to current"
     parts = []
-    if added:
-        parts.append(f"{added} line{'s' if added != 1 else ''} added")
     if removed:
         parts.append(
             f"{removed} line{'s' if removed != 1 else ''} removed")
-    return ", ".join(parts) + " vs current"
+    if added:
+        parts.append(f"{added} line{'s' if added != 1 else ''} added")
+    return ", ".join(parts) + " since backup"
 
 
 @dataclass
@@ -117,8 +155,21 @@ class ConfigService:
         self.caddyfile_path = caddyfile_path
         self.backup_dir = backup_dir
         self.client = client
-        self.backup_keep = max(1, backup_keep)
+        # int, or a zero-arg callable returning the current
+        # retention (Settings -> Backups to keep), resolved on
+        # every prune so changes take effect without a restart.
+        self._backup_keep = backup_keep
         self._lock = threading.Lock()
+
+    @property
+    def backup_keep(self):
+        value = self._backup_keep() \
+            if callable(self._backup_keep) else self._backup_keep
+        return resolve_backup_keep(value, 20)
+
+    @backup_keep.setter
+    def backup_keep(self, value):
+        self._backup_keep = value
 
     # --- reading --------------------------------------------------------
     def read_current(self):
@@ -136,13 +187,17 @@ class ConfigService:
             stat = os.stat(self.caddyfile_path)
         except OSError:
             return {"path": self.caddyfile_path, "exists": False,
-                    "size": 0, "modified": None}
+                    "size": 0, "size_label": human_size(0),
+                    "modified": None, "modified_label": None}
         return {
             "path": self.caddyfile_path,
             "exists": True,
             "size": stat.st_size,
+            "size_label": human_size(stat.st_size),
             "modified": datetime.fromtimestamp(
                 stat.st_mtime, timezone.utc).isoformat(),
+            "modified_label": human_time(datetime.fromtimestamp(
+                stat.st_mtime, timezone.utc)),
         }
 
     # --- backups ----------------------------------------------------------
@@ -164,7 +219,8 @@ class ConfigService:
                 stat = os.stat(path)
             except OSError:
                 continue
-            summary = diff_summary(current, content)
+            # Old -> new: backup is the old side, current the new.
+            summary = diff_summary(content, current)
             label, relative = format_backup_time(match.group(1))
             backups.append({
                 "name": name,
@@ -173,8 +229,8 @@ class ConfigService:
                 "relative": relative,
                 "size": stat.st_size,
                 "size_label": human_size(stat.st_size),
-                "added_vs_current": summary["added"],
-                "removed_vs_current": summary["removed"],
+                "added_since_backup": summary["added"],
+                "removed_since_backup": summary["removed"],
                 "changes_label": changes_label(
                     summary["added"], summary["removed"]),
             })
@@ -205,13 +261,37 @@ class ConfigService:
             os.fsync(handle.fileno())
         return name
 
-    def _prune_backups(self):
+    def _prune_backups_locked(self):
+        """Delete backups beyond retention; return removed names.
+
+        Retention is at least 1 and backups list newest-first, so
+        the most recent backup is never deleted.
+        """
         backups = self.list_backups()
+        removed = []
         for backup in backups[self.backup_keep:]:
             try:
                 os.unlink(os.path.join(self.backup_dir, backup["name"]))
+                removed.append(backup["name"])
             except OSError:
                 pass
+        return removed
+
+    def _prune_backups(self):
+        return self._prune_backups_locked()
+
+    def prune_backups(self):
+        """Prune now (e.g. retention just lowered in Settings).
+
+        Takes the same lock as saves so it cannot race a save in
+        progress.  Returns the removed backup names.
+        """
+        with self._lock:
+            os.makedirs(self.backup_dir, exist_ok=True)
+            lock_path = os.path.join(self.backup_dir, ".save.lock")
+            with open(lock_path, "a+") as lock_handle:
+                fcntl.flock(lock_handle, fcntl.LOCK_EX)
+                return self._prune_backups_locked()
 
     # --- writing ----------------------------------------------------------
     def _atomic_write(self, text):

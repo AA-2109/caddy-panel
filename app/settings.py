@@ -19,6 +19,54 @@ def _int_env(name, default):
         return default
 
 
+BACKUP_KEEP_MIN = 1
+BACKUP_KEEP_MAX = 500
+BACKUP_KEEP_DEFAULT = 20
+
+
+def parse_backup_keep(value):
+    """Validate a backups-to-keep value: integer 1-500.
+
+    0 is deliberately not "keep all" — retention is always bounded
+    and the most recent backup is never pruned.  Raises ValueError
+    with a user-facing message.
+    """
+    if isinstance(value, bool):
+        raise ValueError("Backups to keep must be a whole number "
+                         f"between {BACKUP_KEEP_MIN} and "
+                         f"{BACKUP_KEEP_MAX}.")
+    try:
+        number = int(str(value).strip(), 10)
+    except (TypeError, ValueError):
+        raise ValueError("Backups to keep must be a whole number "
+                         f"between {BACKUP_KEEP_MIN} and "
+                         f"{BACKUP_KEEP_MAX}.") from None
+    if not BACKUP_KEEP_MIN <= number <= BACKUP_KEEP_MAX:
+        raise ValueError("Backups to keep must be a whole number "
+                         f"between {BACKUP_KEEP_MIN} and "
+                         f"{BACKUP_KEEP_MAX}.")
+    return number
+
+
+def resolve_backup_keep(stored, env_value):
+    """Effective retention: panel setting (DB) wins, env is default.
+
+    The installer always writes BACKUP_KEEP into the env file, so
+    env-wins would make the Settings field useless; like the
+    Pi-hole/homelab settings, the stored value takes precedence
+    once saved.  Invalid stored/env values fall back safely.
+    """
+    if stored not in (None, ""):
+        try:
+            return parse_backup_keep(stored)
+        except ValueError:
+            pass
+    try:
+        return parse_backup_keep(env_value)
+    except ValueError:
+        return BACKUP_KEEP_DEFAULT
+
+
 @dataclass
 class AppConfig:
     admin_password: str | None
@@ -61,7 +109,8 @@ class AppConfig:
             "caddy_bin": os.getenv("CADDY_BIN", "caddy"),
             "backup_dir": os.getenv(
                 "BACKUP_DIR", os.path.join(DATA_DIR, "backups")),
-            "backup_keep": max(1, _int_env("BACKUP_KEEP", 20)),
+            "backup_keep": resolve_backup_keep(
+                None, os.getenv("BACKUP_KEEP", BACKUP_KEEP_DEFAULT)),
             "state_db": os.getenv(
                 "STATE_DB", os.path.join(DATA_DIR, "state.sqlite3")),
             "tls_cert": os.getenv(
@@ -92,4 +141,6 @@ class AppConfig:
             values["secret_key"] = values["secret_key"].encode("utf-8")
         values["caddy_admin_url"] = str(
             values["caddy_admin_url"]).rstrip("/")
+        values["backup_keep"] = resolve_backup_keep(
+            None, values["backup_keep"])
         return cls(**values)

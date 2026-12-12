@@ -14,7 +14,7 @@ import auth
 import routes
 from caddy_client import CaddyClient
 from config_service import ConfigService
-from settings import AppConfig
+from settings import AppConfig, resolve_backup_keep
 from state import StateStore
 
 
@@ -48,7 +48,10 @@ def create_app(overrides=None):
     client = CaddyClient(cfg.caddy_admin_url, cfg.caddy_bin)
     service = ConfigService(
         cfg.caddyfile_path, cfg.backup_dir, client,
-        backup_keep=cfg.backup_keep)
+        # Resolved per prune: Settings value (DB) wins over the
+        # BACKUP_KEEP env default, no restart needed.
+        backup_keep=lambda: resolve_backup_keep(
+            store.get_setting("backup_keep", None), cfg.backup_keep))
 
     app.context_processor(auth.inject_csrf_token)
     app.before_request(auth.check_csrf)

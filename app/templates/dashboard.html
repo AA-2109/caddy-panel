@@ -28,11 +28,11 @@
     <h2>Caddyfile</h2>
     <dl class="facts">
       <dt>Path</dt><dd><code>{{ file_info.path }}</code></dd>
-      <dt>Exists</dt><dd>{{ "yes" if file_info.exists else "no" }} · {{ file_info.size }} bytes</dd>
-      <dt>Modified</dt><dd>{{ file_info.modified or "—" }}</dd>
-      <dt>Backups</dt><dd>{{ backup_count }} (<a href="{{ url_for('history') }}">history</a>)</dd>
+      <dt>Exists</dt><dd>{{ "yes" if file_info.exists else "no" }} · {{ file_info.size_label }}</dd>
+      <dt>Modified</dt><dd>{{ file_info.modified_label or "—" }}</dd>
+      <dt>Backups</dt><dd>{{ backup_count }} <a class="btn small secondary" href="{{ url_for('history') }}">View history</a></dd>
     </dl>
-    <div class="toolbar">
+    <div class="toolbar card-actions">
       <a class="btn" href="{{ url_for('editor') }}">Structured editor</a>
       <a class="btn secondary" href="{{ url_for('raw_editor') }}">Raw editor</a>
     </div>
@@ -47,7 +47,9 @@
     {% else %}
       <p class="muted">Not configured. Add your Pi-hole in <a href="{{ url_for('settings_page') }}">Settings</a> to create local DNS records for Caddy hosts automatically.</p>
     {% endif %}
-    <a class="btn secondary" href="{{ url_for('pihole_page') }}">Manage DNS records</a>
+    <div class="toolbar card-actions">
+      <a class="btn secondary" href="{{ url_for('pihole_page') }}">Manage DNS records</a>
+    </div>
   </section>
 </div>
 
@@ -87,9 +89,9 @@
         {% endfor %}
         {% if site.dns %}
         <a class="btn small secondary" href="https://{{ site.dns[0].hostname }}" target="_blank" rel="noopener">Open ↗</a>
-        <button class="small ghost" type="button" data-copy="{{ site.dns[0].hostname }}" title="Copy {{ site.dns[0].hostname }}">Copy</button>
+        <button class="small secondary" type="button" data-copy="{{ site.dns[0].hostname }}" title="Copy {{ site.dns[0].hostname }}">Copy</button>
         {% endif %}
-        <a class="btn small ghost" href="{{ url_for('editor') }}">Edit site</a>
+        <a class="btn small secondary" href="{{ url_for('editor') }}">Edit site</a>
       </span></td>
     </tr>
     {% endfor %}
@@ -113,7 +115,7 @@
     <p class="small muted">Verify this SHA-256 fingerprint when your browser warns about the panel's self-signed certificate:</p>
     {% if fingerprint %}
     <div class="fingerprint"><code>{{ fingerprint }}</code>
-      <button class="ghost small" type="button" data-copy="{{ fingerprint }}">Copy</button></div>
+      <button class="secondary small" type="button" data-copy="{{ fingerprint }}">Copy</button></div>
     {% if cert.sans %}<p class="small muted">Names: {% for san in cert.sans %}<code>{{ san }}</code> {% endfor %}</p>{% endif %}
     {% if cert.expiry %}<p class="small muted">Expires: {{ cert.expiry }}</p>{% endif %}
     {% if cert.diverges %}
@@ -123,7 +125,7 @@
             onsubmit="return confirm('Generate a new panel certificate? The old one is kept as .bak; restart the panel service afterwards.')">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="confirm" value="1">
-        <button class="small" type="submit">Regenerate certificate</button>
+        <button class="warning small" type="submit">Regenerate certificate</button>
       </form>
     </div>
     {% endif %}

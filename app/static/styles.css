@@ -19,6 +19,10 @@ body{margin:0;background:var(--bg);color:var(--text);
   -webkit-font-smoothing:antialiased}
 a{color:var(--link);text-decoration:none}
 a:hover{text-decoration:underline}
+/* Inline links in body text must read as links, not plain text. */
+.card p a,.facts a,.callout a{font-weight:650;text-decoration:underline;
+  text-underline-offset:2px}
+.card p a.btn,.facts a.btn{text-decoration:none;margin-left:.35rem}
 h1{font-size:1.45rem;line-height:1.25;margin:0 0 .3rem;letter-spacing:-.01em}
 h2{font-size:1.02rem;margin:0 0 .7rem}
 h3{font-size:.95rem;margin:1.1rem 0 .5rem}
@@ -57,7 +61,11 @@ main{max-width:1240px;margin:0 auto;padding:1.4rem 1.1rem 3rem}
   padding:1.05rem 1.15rem;margin:0 0 1rem;min-width:0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
   gap:1rem;margin-bottom:1rem}
-.grid>.card{margin:0}
+.grid>.card{margin:0;display:flex;flex-direction:column}
+/* Action buttons pinned to the card bottom so they align across
+   equal-height cards in a grid row (no dead space under buttons). */
+.toolbar.card-actions{margin-top:auto;margin-bottom:0;
+  padding-top:.9rem}
 .table-wrap{overflow-x:auto;margin:0 -.2rem;padding:0 .2rem}
 table{width:100%;min-width:600px;border-collapse:collapse;font-size:.93rem}
 th{color:var(--faint);font-size:.74rem;font-weight:650;
@@ -96,8 +104,15 @@ button.danger,.btn.danger{background:rgba(242,109,109,.12);
   color:var(--danger);border-color:rgba(242,109,109,.45)}
 button.danger:hover,.btn.danger:hover{background:rgba(242,109,109,.22);
   border-color:var(--danger);color:#ffb3b3;filter:none}
+/* Caution actions (restore, regenerate cert): yellow at rest. */
+button.warning,.btn.warning{background:rgba(240,179,94,.12);
+  color:var(--warn);border-color:rgba(240,179,94,.45)}
+button.warning:hover,.btn.warning:hover{background:rgba(240,179,94,.22);
+  border-color:var(--warn);color:#ffd9a0;filter:none}
 button.small,.btn.small{padding:.3rem .65rem;font-size:.86rem}
 button:disabled{opacity:.55;cursor:wait}
+.icon-btn:disabled{opacity:.3;cursor:not-allowed}
+.icon-btn:disabled:hover{background:transparent;color:var(--faint)}
 .icon-btn{display:inline-flex;align-items:center;justify-content:center;
   width:1.75rem;height:1.75rem;padding:0;border-radius:7px;
   background:transparent;border:1px solid transparent;color:var(--faint);
@@ -120,6 +135,10 @@ input,select,textarea{background:var(--inset);color:var(--text);
   border:1px solid var(--border);border-radius:var(--radius-s);
   padding:.52rem .65rem;width:100%;font:inherit;font-size:.94rem;
   min-width:0}
+select{appearance:none;-webkit-appearance:none;
+  padding-right:2.2rem;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%2393a5b8' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right .7rem center}
 input:focus,select:focus,textarea:focus{border-color:var(--accent);
   outline:none;box-shadow:0 0 0 3px var(--accent-dim)}
 input::placeholder,textarea::placeholder{color:var(--faint)}
@@ -131,6 +150,11 @@ textarea{font-family:var(--mono);font-size:.88rem;line-height:1.55;
 .field{min-width:0}
 .field>label{margin:0 0 .3rem;font-size:.74rem;font-weight:650;
   text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
+.field-head{display:flex;align-items:center;justify-content:space-between;
+  gap:.5rem;margin:0 0 .3rem}
+.field-head label{margin:0;font-size:.74rem;font-weight:650;
+  text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
+.field-clear{flex:none}
 .field .hint{color:var(--faint);font-size:.8rem;margin-top:.3rem;
   line-height:1.4}
 .field input{font-family:var(--mono);font-size:.9rem}
@@ -188,9 +212,30 @@ form .toolbar{margin-top:1.1rem}
 .catalog summary{cursor:pointer;font-weight:650;font-size:.88rem;
   color:var(--muted);padding:.4rem .2rem;border-radius:6px}
 .catalog summary:hover{color:var(--text);background:var(--panel2)}
-.catalog .entry{padding:.5rem .55rem;border-radius:var(--radius-s);
+.catalog .entry{position:relative;padding:.5rem .55rem;
+  border-radius:var(--radius-s);
   cursor:pointer;border:1px solid transparent}
 .catalog .entry:hover{background:var(--panel2);border-color:var(--border)}
+.catalog .entry:focus-visible{outline:2px solid var(--accent);
+  outline-offset:1px}
+.catalog .entry-copy{position:absolute;top:.4rem;right:.4rem;
+  padding:.12rem .5rem;font-size:.72rem;border-radius:999px;
+  background:var(--panel);border:1px solid var(--border);
+  color:var(--muted);opacity:0;transition:opacity .12s}
+.catalog .entry:hover .entry-copy,.catalog .entry:focus-within .entry-copy{
+  opacity:1}
+.catalog .entry-copy:hover{color:var(--text);border-color:var(--accent)}
+.catalog-chooser{margin:.35rem 0 .6rem;padding:.6rem;
+  border:1px solid var(--accent);border-radius:var(--radius-s);
+  background:var(--panel2);display:flex;flex-direction:column;gap:.4rem}
+.catalog-chooser .chooser-head{font-weight:650;font-size:.88rem}
+.catalog-chooser .chooser-choice{justify-content:flex-start;
+  text-align:left;white-space:normal;overflow-wrap:anywhere}
+@keyframes node-inserted-pulse{
+  0%{box-shadow:0 0 0 3px var(--accent);background:var(--accent-dim)}
+  100%{box-shadow:0 0 0 0 transparent}}
+.node.node-inserted{animation:node-inserted-pulse 2.4s ease-out;
+  border-color:var(--accent)}
 .catalog .entry .path{font-family:var(--mono);font-size:.85rem;
   color:var(--text);overflow-wrap:anywhere}
 .catalog .entry .desc{color:var(--muted);font-size:.83rem;margin-top:.15rem}
@@ -233,16 +278,24 @@ form .toolbar{margin-top:1.1rem}
   color:var(--muted);font-size:.9rem}
 .extra-toggle{align-self:end}
 
-/* comment / blank-line trivia: quiet rows; the red delete icon stays
-   visible (dimmed) so destructive actions read as red everywhere */
+/* Comment trivia stands out: amber accent + tinted background and
+   bright readable text, still compact. Blank-line rows stay quiet.
+   The red delete icon stays visible (dimmed). */
 .trivia{display:flex;align-items:center;gap:.4rem;padding:.14rem .2rem;
   border-radius:6px;min-height:1.9rem}
 .trivia:hover{background:rgba(255,255,255,.025)}
+.trivia.comment{margin:.25rem 0;padding:.3rem .45rem;
+  background:rgba(240,179,94,.09);
+  border:1px solid rgba(240,179,94,.22);
+  border-left:3px solid var(--warn)}
+.trivia.comment:hover{background:rgba(240,179,94,.14)}
 .trivia .comment-text{flex:1;min-width:0;color:var(--faint);
   font-family:var(--mono);font-size:.84rem;font-style:italic;
   overflow-wrap:anywhere;cursor:text;padding:.15rem .3rem;
   border-radius:5px}
+.trivia.comment .comment-text{color:#f2d5a7;font-size:.88rem}
 .trivia .comment-text:hover{color:var(--muted)}
+.trivia.comment .comment-text:hover{color:#ffe3b8}
 .trivia .comment-text.blank{font-style:normal}
 .trivia input{flex:1;font-family:var(--mono);font-size:.86rem;
   padding:.3rem .5rem}
@@ -416,3 +469,17 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
   height:100%}
 .code-scroll textarea:focus{box-shadow:none;outline:none}
 .code-scroll textarea::selection{background:rgba(108,184,245,.35)}
+
+/* Hover/focus tooltip (JS-positioned, appended to body so table
+   scroll containers cannot clip it). */
+.tooltip{position:fixed;z-index:60;max-width:260px;padding:.45rem .65rem;
+  background:var(--panel2);color:var(--text);border:1px solid var(--border-strong);
+  border-radius:var(--radius-s);box-shadow:var(--shadow);font-size:.82rem;
+  line-height:1.4;pointer-events:none;opacity:0;transition:opacity .12s}
+.tooltip.visible{opacity:1}
+.badge[data-tip]{cursor:help}
+.badge[data-tip]:focus-visible{outline:2px solid var(--accent);
+  outline-offset:2px}
+
+.empty-block{margin:.5rem 0;padding:.6rem .8rem;border:1px dashed var(--border-strong);
+  border-radius:var(--radius-s);color:var(--muted);font-size:.88rem}

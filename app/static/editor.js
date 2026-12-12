@@ -49,22 +49,27 @@ document.addEventListener("DOMContentLoaded", () => {
     const siblings = parent ? parent.children : model.children;
     const index = siblings.indexOf(node);
     const wrap = el("span", "actions");
-    wrap.append(
-      iconButton("↑", "Move up", false, () => {
-        if (index > 0) {
-          siblings.splice(index, 1);
-          siblings.splice(index - 1, 0, node);
-          render();
-        }
-      }),
-      iconButton("↓", "Move down", false, () => {
-        if (index < siblings.length - 1) {
-          siblings.splice(index, 1);
-          siblings.splice(index + 1, 0, node);
-          render();
-        }
-      }),
-      iconButton("×", "Delete", true, onDelete));
+    const up = iconButton("↑",
+      index > 0 ? "Move up" : "Already first", false, () => {
+        siblings.splice(index, 1);
+        siblings.splice(index - 1, 0, node);
+        render();
+      });
+    up.disabled = index <= 0;
+    const down = iconButton("↓",
+      index < siblings.length - 1 ? "Move down" : "Already last",
+      false, () => {
+        siblings.splice(index, 1);
+        siblings.splice(index + 1, 0, node);
+        render();
+      });
+    down.disabled = index >= siblings.length - 1;
+    wrap.append(up, down,
+      iconButton("×", "Delete " + ({
+        site: "site", global: "global options block",
+        snippet: "snippet", matcher: "matcher",
+        directive: "directive", trivia: "line",
+      }[node.kind] || "item"), true, onDelete));
     return wrap;
   }
   function newNode(kind, name, header) {
@@ -78,9 +83,16 @@ document.addEventListener("DOMContentLoaded", () => {
                          entry.name);
     node.block = Boolean(entry.block_required);
     (entry.args || []).forEach((arg) => {
-      if (arg.required && arg.placeholder &&
-          !arg.placeholder.includes("<") && !arg.placeholder.includes("|")) {
+      if (!arg.required || !arg.placeholder) return;
+      if (!arg.placeholder.includes("<") &&
+          !arg.placeholder.includes("|")) {
         node.args.push(arg.placeholder);
+      } else if (/^[A-Za-z][A-Za-z0-9_-]*(\|[A-Za-z0-9_./-]+)+$/
+          .test(arg.placeholder)) {
+        // Enum-like placeholder (health_method GET|HEAD): prefill
+        // the first alternative so the inserted directive is valid;
+        // the field is focused+selected so typing replaces it.
+        node.args.push(arg.placeholder.split("|")[0]);
       }
     });
     return node;
@@ -104,6 +116,8 @@ document.addEventListener("DOMContentLoaded", () => {
     select.setAttribute("aria-label", label);
     const placeholder = el("option", "", label);
     placeholder.value = "";
+    placeholder.disabled = true;
+    placeholder.selected = true;
     select.appendChild(placeholder);
     const groups = new Map();
     entries.forEach((entry) => {
@@ -138,7 +152,7 @@ document.addEventListener("DOMContentLoaded", () => {
       field.appendChild(el("label", "", "Arguments"));
       const input = document.createElement("input");
       input.value = (node.args || []).join(" ");
-      input.placeholder = "space-separated arguments";
+      input.placeholder = "Space-separated arguments";
       input.addEventListener("input", () => {
         node.args = input.value.trim() ? input.value.trim().split(/\s+/) : [];
       });
@@ -164,64 +178,100 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         node.args = args;
       };
-      const optionalEmpty = [];
+      // Empty optional fields (matcher, value, ...) stay hidden
+      // behind a toggle so the common case is just the real args.
+      // Shown optional fields get a red clear x that empties and
+      // hides them again, back to the toggle state.
+      const hiddenOptional = [];
+      let optionalToggle = null;
+      const refreshOptionalToggle = () => {
+        if (optionalToggle) optionalToggle.remove();
+        optionalToggle = null;
+        if (!hiddenOptional.length) return;
+        const names = hiddenOptional.map((f) =>
+          f.dataset.fieldName.toLowerCase());
+        optionalToggle = button("+ " + names.join(", "),
+          "ghost small extra-toggle", () => {
+            const showing = hiddenOptional.splice(0);
+            showing.forEach((f) => optionalToggle.before(f));
+            refreshOptionalToggle();
+            const first = showing[0].querySelector("input");
+            if (first) first.focus();
+          });
+        wrap.appendChild(optionalToggle);
+      };
       specs.forEach((spec, i) => {
         const field = el("div", "field");
-        field.appendChild(el("label", "",
-          spec.name.replace(/_/g, " ") + (spec.required ? " *" : "")));
+        const labelText = spec.name.replace(/_/g, " ") +
+          (spec.required ? " *" : "");
+        field.dataset.fieldName = spec.name.replace(/_/g, " ");
         const input = document.createElement("input");
         input.value = values[i] || "";
         input.placeholder = spec.placeholder || "";
         input.dataset.arg = spec.name;
         if (spec.repeatable) input.dataset.repeatable = "1";
         input.addEventListener("input", rebuild);
+        if (!spec.required) {
+          const head = el("div", "field-head");
+          head.appendChild(el("label", "", labelText));
+          const clear = iconButton("×",
+            "Clear " + field.dataset.fieldName.toLowerCase(), true,
+            () => {
+              input.value = "";
+              rebuild();
+              field.remove();
+              hiddenOptional.push(field);
+              refreshOptionalToggle();
+            });
+          clear.classList.add("field-clear");
+          head.appendChild(clear);
+          field.appendChild(head);
+        } else {
+          field.appendChild(el("label", "", labelText));
+        }
         field.appendChild(input);
         if (spec.help) field.appendChild(el("div", "hint", spec.help));
         else if (spec.name === "matcher") {
           field.appendChild(el("div", "hint",
             "Optional: @name, /path/* or *"));
         }
-        // Empty optional fields (matcher, value, ...) stay hidden
-        // behind a toggle so the common case is just the real args.
-        if (!spec.required && !values[i]) optionalEmpty.push(field);
+        if (!spec.required && !values[i]) hiddenOptional.push(field);
         else wrap.appendChild(field);
       });
-      if (optionalEmpty.length) {
-        const names = optionalEmpty.map((f) =>
-          f.querySelector("label").textContent.toLowerCase());
-        const toggle = button("+ " + names.join(", "),
-          "ghost small extra-toggle", () => {
-            optionalEmpty.forEach((f) => toggle.before(f));
-            toggle.remove();
-            const first = optionalEmpty[0].querySelector("input");
-            if (first) first.focus();
-          });
-        wrap.appendChild(toggle);
-      }
+      refreshOptionalToggle();
       const extraField = el("div", "field");
-      extraField.appendChild(el("label", "", "Extra arguments"));
+      const extraHead = el("div", "field-head");
+      extraHead.appendChild(el("label", "", "Extra arguments"));
       const extraInput = document.createElement("input");
       extraInput.value = extra;
       extraInput.dataset.extra = "1";
-      extraInput.placeholder = "anything not covered above";
+      extraInput.placeholder = "Anything else";
       extraInput.addEventListener("input", rebuild);
+      const extraToggle = button("+ extra arguments",
+        "ghost small extra-toggle",
+        () => { extraToggle.replaceWith(extraField); extraInput.focus(); });
+      const extraClear = iconButton("×", "Clear extra arguments",
+        true, () => {
+          extraInput.value = "";
+          rebuild();
+          extraField.replaceWith(extraToggle);
+        });
+      extraClear.classList.add("field-clear");
+      extraHead.appendChild(extraClear);
+      extraField.appendChild(extraHead);
       extraField.appendChild(extraInput);
-      if (extra) {
-        wrap.appendChild(extraField);
-      } else {
-        const toggle = button("+ extra arguments",
-          "ghost small extra-toggle",
-          () => { toggle.replaceWith(extraField); extraInput.focus(); });
-        wrap.appendChild(toggle);
-      }
+      extraField.appendChild(el("div", "hint",
+        "Anything not covered by the fields above."));
+      if (extra) wrap.appendChild(extraField);
+      else wrap.appendChild(extraToggle);
     }
     container.appendChild(wrap);
   }
 
   function renderNode(node, parent, scope) {
     if (node.kind === "trivia") {
-      const row = el("div", "trivia");
       const text = (node.text || "").trim();
+      const row = el("div", "trivia" + (text ? " comment" : ""));
       const label = el("span", "comment-text" + (text ? "" : " blank"),
         text || "blank line");
       label.title = "Click to edit";
@@ -249,6 +299,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return row;
     }
     const card = el("div", "node " + node.kind);
+    card.dataset.nodeId = node.id;
     if (node.line) card.dataset.line = String(node.line);
     const head = el("div", "node-head");
     const entry = node.kind === "directive" || node.kind === "matcher"
@@ -305,7 +356,8 @@ document.addEventListener("DOMContentLoaded", () => {
       head.appendChild(nameInput);
       if (entry && entry.description) {
         const desc = el("span", "desc grow", entry.description);
-        desc.title = entry.description;
+        desc.dataset.tip = entry.description;
+        desc.tabIndex = 0;
         head.appendChild(desc);
       } else {
         head.appendChild(el("span", "grow"));
@@ -334,6 +386,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const childrenEl = el("div", "children");
     (node.children || []).forEach((child) =>
       childrenEl.appendChild(renderNode(child, node, childScope)));
+    if (node.block && !(node.children || []).length &&
+        (node.kind === "directive" || node.kind === "matcher")) {
+      childrenEl.appendChild(el("div", "empty-block",
+        "{ } Empty block — choose a subdirective below to add one."));
+    }
     card.appendChild(childrenEl);
 
     const toolbar = el("div", "toolbar");
@@ -372,13 +429,31 @@ document.addEventListener("DOMContentLoaded", () => {
         }));
     }
     if (node.kind === "directive" || node.kind === "matcher") {
-      toolbar.appendChild(button(
-        node.block ? "Remove block" : "Add block { }",
+      const blockButton = button(
+        node.block ? "Remove block { }" : "Add block { }",
         node.block ? "danger small" : "ghost small", () => {
-          node.block = !node.block;
-          if (!node.block) node.children = [];
-          render();
-        }));
+          if (node.block) {
+            const count = (node.children || []).length;
+            if (count && !confirm(
+                "Remove the { } block and its " + count +
+                " subdirective(s)? The directive line is kept.")) {
+              return;
+            }
+            node.block = false;
+            node.children = [];
+            render();
+          } else {
+            node.block = true;
+            render();
+            const select = treeEl.querySelector(
+              '[data-node-id="' + node.id + '"] .add-select');
+            if (select) select.focus();
+          }
+        });
+      blockButton.title = node.block
+        ? "Remove the { } subdirective block, keep the directive line"
+        : "Add a { } block for subdirectives";
+      toolbar.appendChild(blockButton);
     }
     if (toolbar.children.length) card.appendChild(toolbar);
     return card;
@@ -545,31 +620,137 @@ document.addEventListener("DOMContentLoaded", () => {
     if (ok && data.ok !== false) removedHosts.clear();
   });
 
-  const catalogEl = document.getElementById("catalog");
-  renderCatalog(catalogEl, catalog, (entry) => {
-    // Clicking a catalog entry adds it in the right place.
-    if (entry.scope === "global") {
-      let global = model.children.find((c) => c.kind === "global");
-      if (!global) {
-        global = newNode("global");
-        model.children.unshift(global);
+  // --- Catalog click-to-insert --------------------------------------
+  // Clicking a reference entry inserts it (see planCatalogInsert in
+  // catalog.js): one possible destination applies immediately,
+  // several open a chooser anchored at the clicked entry, missing
+  // parents are created. The inserted node is scrolled to,
+  // highlighted, and its first field focused.
+  let chooserEl = null;
+  function closeChooser() {
+    if (chooserEl) chooserEl.remove();
+    chooserEl = null;
+  }
+  function revealNode(node, message) {
+    render();
+    const card = treeEl.querySelector(
+      '[data-node-id="' + node.id + '"]');
+    if (card) {
+      card.classList.add("node-inserted");
+      card.scrollIntoView({block: "center", behavior: "smooth"});
+      const input = card.querySelector(".args input") ||
+        card.querySelector(".site-address, .directive-name, input, select");
+      if (input) {
+        input.focus({preventScroll: true});
+        if (input.select) input.select();
       }
-      global.children.push(nodeFromEntry(entry));
-    } else if (entry.scope === "site" || entry.scope === "matcher") {
-      let site = model.children.find((c) => c.kind === "site");
-      if (!site) {
-        site = newNode("site", "", homelabDomain ? "" : "app.home.lan");
-        model.children.push(site);
-      }
-      site.children.push(nodeFromEntry(entry));
-    } else {
-      showResult(resultEl, true,
-        entry.name + " is a subdirective of " + entry.scope +
-        " — add it from that directive's “+ Add subdirective” menu. " +
-        "Template: " + (entry.template || entry.name), true);
+      setTimeout(() => card.classList.remove("node-inserted"), 2600);
+    }
+    if (message) showResult(resultEl, true, message, false);
+  }
+  function entryNode(entry) {
+    if (entry.name === "response_matcher") {
+      const node = newNode("matcher", "@matcher");
+      node.block = true;
+      return node;
+    }
+    return nodeFromEntry(entry);
+  }
+  function executeInsert(entry, choice) {
+    closeChooser();
+    if (choice.existing) {
+      revealNode(choice.existing,
+        entry.name + " is already in " +
+        (choice.parentLabel || "the configuration") +
+        " — highlighted it instead of adding a duplicate.");
       return;
     }
-    render();
+    if (choice.special === "global-block") {
+      const global = newNode("global");
+      model.children.unshift(global);
+      revealNode(global, "Added the global options block.");
+      return;
+    }
+    if (choice.special === "site-block" || choice.special === "snippet") {
+      const node = choice.special === "snippet"
+        ? newNode("snippet", "common", "(common)")
+        : newNode("site", "", homelabDomain ? "" : "app.home.lan");
+      model.children.push(node);
+      revealNode(node, choice.special === "snippet"
+        ? "Added a snippet — name it, then use it via import."
+        : "Added a site block — set its address.");
+      return;
+    }
+    let parent = choice.parent || null;
+    let parentLabel = choice.parentLabel || "";
+    if (choice.ensureGlobal) {
+      parent = model.children.find((c) => c.kind === "global");
+      if (!parent) {
+        parent = newNode("global");
+        model.children.unshift(parent);
+      }
+      parentLabel = "Global options";
+    } else if (choice.newSite) {
+      parent = newNode("site", "", homelabDomain ? "" : "app.home.lan");
+      model.children.push(parent);
+      parentLabel = "the new site block";
+    }
+    if (choice.createMatcherDef) {
+      const matcher = newNode("matcher", "@matcher");
+      matcher.block = true;
+      parent.children.push(matcher);
+      parent = matcher;
+      parentLabel += " › @matcher";
+    }
+    // Create any missing ancestor directives (e.g. reverse_proxy
+    // for health_method, transport for its subdirectives).
+    const segments = (choice.chainFromScope || entry.scope).split(".");
+    (choice.ancestors || []).forEach((name, i) => {
+      const scope = segments.concat(
+        (choice.ancestors || []).slice(0, i)).join(".");
+      const ancestorEntry = catalogEntryFor(flat, scope, name);
+      const node = ancestorEntry ? nodeFromEntry(ancestorEntry)
+        : newNode("directive", name);
+      node.block = true;
+      parent.children.push(node);
+      parent = node;
+      parentLabel += " › " + name;
+    });
+    const node = entryNode(entry);
+    if (parent.kind === "directive" || parent.kind === "matcher") {
+      parent.block = true;
+    }
+    parent.children.push(node);
+    const created = (choice.ancestors || []).length ||
+      choice.createMatcherDef || choice.newSite || choice.ensureGlobal;
+    revealNode(node,
+      "Added " + entry.name + " to " + parentLabel + "." +
+      (created ? " Missing parent block(s) were created for it." : ""));
+  }
+  function showChooser(entry, entryEl, choices) {
+    closeChooser();
+    chooserEl = el("div", "catalog-chooser");
+    chooserEl.appendChild(el("div", "chooser-head",
+      "Add " + entry.name + " to:"));
+    choices.forEach((choice) => {
+      const btn = button(choice.label, "secondary small chooser-choice",
+        () => executeInsert(entry, choice));
+      chooserEl.appendChild(btn);
+    });
+    chooserEl.appendChild(button("Cancel", "ghost small", closeChooser));
+    chooserEl.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeChooser();
+    });
+    entryEl.after(chooserEl);
+    const first = chooserEl.querySelector(".chooser-choice");
+    if (first) first.focus();
+  }
+
+  const catalogEl = document.getElementById("catalog");
+  renderCatalog(catalogEl, catalog, (entry, entryEl) => {
+    const plan = planCatalogInsert(model, flat, entry);
+    if (plan.action === "choose") showChooser(entry, entryEl, plan.choices);
+    else executeInsert(entry, plan.choices[0]);
   });
   wireCatalogSearch(document.getElementById("catalog-search"), catalogEl);
   render();

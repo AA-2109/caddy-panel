@@ -250,3 +250,36 @@ def test_validate_endpoint(authed):
         "/api/validate", json={"text": "BADCONFIG\n"},
         headers={"X-CSRF-Token": token})
     assert bad.status_code == 400
+
+
+def test_dns_summary_mixed_unchanged_changed_failed(authed):
+    # app already correct, files points elsewhere (conflict),
+    # new gets added: unchanged summarized, change + failure
+    # listed once each, no duplicated hostname, no stutter.
+    authed["state"].pihole_records = [
+        "192.168.1.10 app.home.lan",
+        "192.168.1.99 files.home.lan",
+    ]
+    client = authed["client"]
+    token = csrf(client, "/raw")
+    text = authed["caddyfile"].read_text() + (
+        "\nnew.home.lan {\n\treverse_proxy localhost:7000\n}\n")
+    response = client.post(
+        "/api/save/raw",
+        json={"text": text, "dns_add": True, "dns_remove": False},
+        headers={"X-CSRF-Token": token})
+    data = response.get_json()
+    assert response.status_code == 200, data
+    dns = data["dns"]
+    assert dns["ok"] is False  # the conflict
+    assert dns["message"].startswith("Pi-hole DNS update")
+    assert "Pi-hole: Pi-hole" not in dns["message"]
+    assert "1 host already correct in Pi-hole" in dns["lines"]
+    assert "Added new.home.lan -> 192.168.1.10" in dns["lines"]
+    failures = [line for line in dns["lines"]
+                if "files.home.lan" in line]
+    assert len(failures) == 1
+    assert failures[0].count("files.home.lan") == 1
+    assert "not overwriting" in failures[0]
+    # Unchanged host is not listed individually.
+    assert not any("app.home.lan" in line for line in dns["lines"])

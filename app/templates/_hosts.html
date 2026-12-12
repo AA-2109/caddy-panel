@@ -23,11 +23,11 @@
 
 {% macro dns_detail(item, record_ip) %}
   {%- if item.status == "present" %}
-    Pi-hole record <span class="arrow">→</span> <span class="mono">{{ item.current or record_ip }}</span>
+    <span class="arrow">→</span> <span class="mono">{{ item.current or record_ip }}</span>
   {%- elif item.status == "missing" %}
-    No Pi-hole record{% if record_ip %} · Add creates <span class="mono">{{ item.hostname }} → {{ record_ip }}</span>{% endif %}
+    {% if record_ip %}Add creates <span class="arrow">→</span> <span class="mono">{{ record_ip }}</span>{% endif %}
   {%- elif item.status == "elsewhere" %}
-    Pi-hole record <span class="arrow">→</span> <span class="mono">{{ item.current }}</span>{% if record_ip %} · expected <span class="mono">{{ record_ip }}</span>{% endif %}
+    <span class="arrow">→</span> <span class="mono">{{ item.current }}</span>{% if record_ip %}, expected <span class="mono">{{ record_ip }}</span>{% endif %}
   {%- elif item.status == "not configured" %}
     Configure Pi-hole in Settings to manage this record
   {%- else %}
@@ -48,8 +48,8 @@
     <button class="small dns-fix" data-hostname="{{ item.hostname }}">{{ "Add DNS record" if item.status == "missing" else "Fix DNS record" }}</button>
     {% endif %}
     <a class="btn small secondary" href="https://{{ item.hostname }}" target="_blank" rel="noopener">Open ↗</a>
-    <a class="btn small ghost" href="{{ editor_url }}">Edit site</a>
-    <button class="small ghost" type="button" data-copy="{{ item.hostname }}" title="Copy {{ item.hostname }}">Copy</button>
+    <a class="btn small secondary" href="{{ editor_url }}">Edit site</a>
+    <button class="small secondary" type="button" data-copy="{{ item.hostname }}" title="Copy {{ item.hostname }}">Copy</button>
   </span>
 {% endmacro %}
 

@@ -9,13 +9,15 @@ from flask import (flash, jsonify, redirect, render_template, request,
 import auth
 import backup as backup_mod
 import homelab
+import panel_site
 from caddy_client import CaddyError, ValidationError
 from caddyfile import ParseError, apply_model, parse
 from catalog import CATALOG, catalog_counts
 from config_service import (SaveError, changes_label,
-                            diff_summary,
-                            format_backup_time)
+                            diff_summary, format_backup_time,
+                            format_cert_expiry)
 from pihole import PiholeClient, extract_hostnames
+from settings import parse_backup_keep, resolve_backup_keep
 
 
 def register(app, cfg, store, bcrypt, password_hash, client, service):
@@ -45,6 +47,12 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             values["url"], values["password"],
             timeout=cfg.pihole_timeout), values
 
+    # --- Backup retention ---------------------------------------------------
+    def backup_keep_setting():
+        """Effective backups-to-keep: DB setting wins, env default."""
+        return resolve_backup_keep(
+            store.get_setting("backup_keep", None), cfg.backup_keep)
+
     # --- Homelab domain / panel certificate -------------------------------
     def homelab_settings():
         stored = store.get_settings("homelab_")
@@ -64,13 +72,25 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         return {"domain": domain, "panel_hostname": hostname,
                 "panel_fqdn": homelab.panel_fqdn(hostname, domain)}
 
+    def panel_site_status():
+        values = homelab_settings()
+        fqdn = values["panel_fqdn"] if values["domain"] else ""
+        try:
+            text, _exists = service.read_current()
+        except SaveError as exc:
+            return {"state": "error", "fqdn": fqdn,
+                    "label": "Caddyfile cannot be read",
+                    "detail": str(exc)}
+        return panel_site.panel_site_status(
+            text, fqdn, cfg.app_port)
+
     def cert_status():
         values = homelab_settings()
         info = homelab.cert_info(cfg.tls_cert)
         return {
             "fingerprint": auth.cert_fingerprint(cfg.tls_cert),
             "sans": info["sans"] if info else [],
-            "expiry": info["expiry"] if info else "",
+            "expiry": format_cert_expiry(info["expiry"]) if info else "",
             "diverges": homelab.cert_diverges(
                 cfg.tls_cert, cfg.host_ip, values["panel_hostname"],
                 values["domain"]),
@@ -162,16 +182,18 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
                 result = pihole.ensure_record(
                     hostname, values["record_ip"])
                 ok = ok and result.ok
-                results.append({"hostname": hostname,
-                                "ok": result.ok,
-                                "message": result.message})
+                results.append({
+                    "hostname": hostname, "ok": result.ok,
+                    "changed": result.status in ("added", "deleted"),
+                    "message": result.message})
             if remove_hosts:
                 listed = pihole.list_all()
                 if not listed.ok:
                     ok = False
-                    results.append({"hostname": ", ".join(remove_hosts),
-                                    "ok": False,
-                                    "message": listed.message})
+                    results.append({
+                        "hostname": ", ".join(remove_hosts),
+                        "ok": False, "changed": False,
+                        "message": listed.message})
                 else:
                     for hostname in remove_hosts:
                         mine = [r for r in listed.records
@@ -184,6 +206,7 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
                         if not mine:
                             results.append({
                                 "hostname": hostname, "ok": True,
+                                "changed": False,
                                 "message": "no panel-managed record "
                                            "to remove"
                                            + (" (record points "
@@ -197,14 +220,121 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
                             results.append({
                                 "hostname": hostname,
                                 "ok": result.ok,
+                                "changed": result.status in (
+                                    "added", "deleted"),
                                 "message": result.message})
         finally:
             pihole.close()
+        lines = []
+        unchanged = [r for r in results
+                     if r["ok"] and not r["changed"]]
+        if unchanged:
+            count = len(unchanged)
+            lines.append(
+                "%d host%s already correct in Pi-hole"
+                % (count, "" if count == 1 else "s"))
+        for result in results:
+            if result["ok"] and not result["changed"]:
+                continue
+            message = result["message"]
+            if result["hostname"] not in message:
+                message = "%s: %s" % (result["hostname"], message)
+            lines.append(message)
         return {"ok": ok,
                 "message": ("Pi-hole DNS updated." if ok else
                             "Pi-hole DNS update had problems "
                             "(Caddy save was not affected)."),
+                "lines": lines,
                 "results": results}
+
+    def sync_panel_site(domain, hostname, old_domain):
+        """Upsert the managed panel site after homelab save.
+
+        Caddy goes through the safe save pipeline first; Pi-hole
+        is applied afterwards and reported separately (decoupled,
+        like editor saves).  Returns nothing; flashes each outcome.
+        """
+        fqdn = homelab.panel_fqdn(hostname, domain) if domain else ""
+        try:
+            current, _exists = service.read_current()
+            plan = panel_site.plan_panel_site(
+                current, fqdn, cfg.app_port)
+        except (SaveError, ParseError) as exc:
+            flash(f"Caddyfile not updated: {exc}", "error")
+            backup_mod.audit(
+                cfg.audit_log, "panel-site-sync-failed",
+                f"fqdn={fqdn or '-'} ip={request.remote_addr}")
+            return
+        if plan.action == "conflict":
+            flash(f"Caddyfile not updated: {plan.message}. "
+                  "Remove or rename that site, or add the managed "
+                  "marker comment above it, then save again.",
+                  "warning")
+            backup_mod.audit(
+                cfg.audit_log, "panel-site-conflict",
+                f"fqdn={fqdn} ip={request.remote_addr}")
+            return
+        if plan.action in ("off", "left-alone"):
+            if plan.action == "left-alone":
+                flash("Homelab domain cleared: " + plan.message
+                      + ". It is no longer updated; delete it in "
+                      "the editor if you no longer want it.",
+                      "warning")
+            elif old_domain:
+                flash("Homelab domain cleared; no managed panel "
+                      "site was in the Caddyfile, so nothing was "
+                      "changed there.", "success")
+            return
+        candidate = current
+        if plan.action in ("created", "updated"):
+            try:
+                result = service.save(
+                    plan.candidate, source="homelab-panel-site")
+            except SaveError as exc:
+                flash(f"Caddyfile update failed: {exc} "
+                      "Homelab settings were saved; fix the "
+                      "Caddyfile and save again to retry.",
+                      "error")
+                backup_mod.audit(
+                    cfg.audit_log, "panel-site-sync-failed",
+                    f"fqdn={fqdn} ip={request.remote_addr}")
+                return
+            candidate = plan.candidate
+            verb = "created" if plan.action == "created" \
+                else "updated"
+            flash(f"Caddyfile {verb}: managed panel site {fqdn} "
+                  f"reverse-proxies to https://127.0.0.1:"
+                  f"{cfg.app_port} "
+                  + ("and Caddy was reloaded."
+                     if result.reloaded else
+                     "(saved, but Caddy was not reloaded — "
+                     "see warning)."), "success")
+            for warning in result.warnings:
+                flash(warning["message"]
+                      if isinstance(warning, dict) else warning,
+                      "warning")
+        else:  # unchanged: no save, no backup spam
+            flash(f"Caddyfile unchanged: managed panel site "
+                  f"{fqdn} already up to date.", "success")
+        backup_mod.audit(
+            cfg.audit_log, "panel-site-sync",
+            f"fqdn={fqdn} action={plan.action} "
+            f"ip={request.remote_addr}")
+        # Pi-hole afterwards, decoupled: add/update the panel
+        # record, clean up the old managed name.  apply_dns only
+        # deletes records pointing at the configured record IP.
+        dns = apply_dns(candidate, current, [fqdn],
+                        plan.old_hostnames)
+        detail = "; ".join(
+            r["message"] for r in dns.get("results") or [])
+        if dns["ok"]:
+            flash("Pi-hole: " + (detail or dns["message"]),
+                  "success")
+        else:
+            flash("Pi-hole: " + dns["message"]
+                  + (f" {detail}" if detail else "")
+                  + " The Caddyfile update was not affected.",
+                  "warning")
 
     # --- auth ---------------------------------------------------------------
     @app.route("/login", methods=["GET", "POST"])
@@ -318,7 +448,7 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
     def history():
         return render_template(
             "history.html", backups=service.list_backups(),
-            backup_keep=cfg.backup_keep)
+            backup_keep=backup_keep_setting())
 
     @app.route("/history/<name>")
     @login_required
@@ -329,7 +459,8 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             flash(str(exc), "error")
             return redirect(url_for("history"))
         current, _exists = service.read_current()
-        summary = diff_summary(current, content)
+        # Old -> new: backup is the old side, current the new.
+        summary = diff_summary(content, current)
         match = name.split(".", 1)[1].rsplit(".", 1)[0] \
             if name.count(".") >= 2 else ""
         label, relative = format_backup_time(
@@ -423,6 +554,8 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
                     "record_ip": values["record_ip"],
                     "password_set": values["password_set"]},
             homelab=homelab_settings(),
+            panel_site=panel_site_status(),
+            backup_keep=backup_keep_setting(),
             cert=cert_status(),
             password_changed=auth.password_changed_in_panel(store),
             config=cfg,
@@ -475,17 +608,29 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         if error:
             flash(error, "error")
             return redirect(url_for("settings_page"))
+        was_changed_before = auth.password_changed_in_panel(store)
         store.set_setting(
             auth.PASSWORD_HASH_SETTING,
             bcrypt.generate_password_hash(new).decode("utf-8"))
         store.delete_other_sessions(flask_session.get("sid"))
         store.clear_login_state(ip)
+        deleted, legacy_may_remain = \
+            auth.delete_initial_password_files(cfg.state_db)
         backup_mod.audit(cfg.audit_log, "password-changed",
                          f"ip={ip}")
-        flash("Password changed. Other sessions were signed out. "
-              "The ADMIN_PASSWORD env value and "
-              "/root/INITIAL_ADMIN_PASSWORD no longer work — "
-              "delete that file.", "success")
+        message = ("Password changed. Other sessions were signed "
+                   "out. The ADMIN_PASSWORD env value no longer "
+                   "works.")
+        if deleted:
+            message += (" The initial password file was deleted "
+                        "automatically.")
+        elif legacy_may_remain and not was_changed_before:
+            message += (" If /root/INITIAL_ADMIN_PASSWORD still "
+                        "exists from install time, delete it: "
+                        "sudo rm /root/INITIAL_ADMIN_PASSWORD "
+                        "(the installer also removes it on the "
+                        "next upgrade).")
+        flash(message, "success")
         return redirect(url_for("settings_page"))
 
     @app.route("/settings/homelab", methods=["POST"])
@@ -499,18 +644,48 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         except ValueError as exc:
             flash(str(exc), "error")
             return redirect(url_for("settings_page"))
+        old_domain = homelab_settings()["domain"]
         store.set_setting("homelab_domain", domain)
         store.set_setting("panel_hostname", hostname)
         backup_mod.audit(cfg.audit_log, "homelab-settings-saved",
                          f"domain={domain or '-'} "
                          f"ip={request.remote_addr}")
         flash("Homelab settings saved.", "success")
+        sync_panel_site(
+            domain,
+            hostname or homelab.default_panel_hostname(),
+            old_domain)
         if homelab.cert_diverges(
                 cfg.tls_cert, cfg.host_ip,
                 hostname or homelab.default_panel_hostname(), domain):
             flash("The panel certificate does not cover the new "
                   "hostname yet — regenerate it below, then restart "
                   "the panel service.", "warning")
+        return redirect(url_for("settings_page"))
+
+    @app.route("/settings/backups", methods=["POST"])
+    @login_required
+    def settings_backups():
+        try:
+            keep = parse_backup_keep(
+                request.form.get("backup_keep", ""))
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("settings_page"))
+        store.set_setting("backup_keep", keep)
+        removed = service.prune_backups()
+        backup_mod.audit(
+            cfg.audit_log, "backup-keep-saved",
+            f"keep={keep} pruned={len(removed)} "
+            f"ip={request.remote_addr}")
+        message = (f"Backups to keep saved: {keep}. "
+                   "Applies to pruning on every save.")
+        if removed:
+            count = len(removed)
+            message += (f" Pruned {count} older "
+                        f"backup{'s' if count != 1 else ''} now; "
+                        "the most recent backup is always kept.")
+        flash(message, "success")
         return redirect(url_for("settings_page"))
 
     @app.route("/settings/cert/regenerate", methods=["POST"])

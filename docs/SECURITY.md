@@ -25,9 +25,13 @@ your LAN only; never port-forward it.
 
 `ADMIN_PASSWORD` from the environment is only the bootstrap
 password. Changing it in Settings stores a bcrypt hash in the state
-DB (mode 0600) which takes precedence; the env value and
-`/root/INITIAL_ADMIN_PASSWORD` stop working and the latter should
-be deleted. A change signs out all other sessions, is audit-logged,
+DB (mode 0600) which takes precedence; the env value stops
+working and the initial password file
+(`/var/lib/caddy-panel/INITIAL_ADMIN_PASSWORD`, mode 600,
+service-user-owned — no more exposure than the env file the
+service already reads) is deleted automatically. The legacy
+`/root/INITIAL_ADMIN_PASSWORD` from older installs is removed by
+the installer on upgrade once the password has been changed. A change signs out all other sessions, is audit-logged,
 and wrong current-password attempts count toward the login lockout.
 Recovery if forgotten: set `ADMIN_PASSWORD` to a new value plus
 `RESET_ADMIN_PASSWORD=1` in the env file and restart once — the
@@ -53,7 +57,16 @@ name and regenerates only on an explicit, confirmed button press
 user-supplied certificate is never overwritten without that press. If you front the panel with
 Caddy itself for a real certificate, firewall the panel's own port
 to localhost/LAN so the self-signed endpoint isn't reachable
-directly.
+directly. Saving homelab settings does exactly that fronting
+automatically: it upserts a managed site
+(`<PANEL_HOSTNAME>.<HOMELAB_DOMAIN>`, marked with a
+`Managed by Caddy Panel` comment) reverse-proxying to
+`https://127.0.0.1:<panel-port>` with `tls_insecure_skip_verify`
+for that loopback hop only. The panel login/lockout still applies;
+the site is only as exposed as your Caddy listener already is.
+An unmanaged site with the same address is never modified
+(conflict is reported), and clearing the domain leaves the
+managed site in place rather than silently deleting config.
 
 ## Caddy admin API — localhost only
 

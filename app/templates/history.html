@@ -14,10 +14,10 @@
   <td class="small">{{ backup.changes_label }}</td>
   <td class="small nowrap">{{ backup.size_label }}</td>
   <td class="actions-cell"><span class="row-actions">
-    <a class="btn ghost small" href="{{ url_for('backup_view', name=backup.name) }}">View diff</a>
+    <a class="btn secondary small" href="{{ url_for('backup_view', name=backup.name) }}">View diff</a>
     <form method="post" action="{{ url_for('backup_restore', name=backup.name) }}" onsubmit="return confirm('Restore the backup from {{ backup.label }}? The current config is backed up first.')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button class="secondary small" type="submit">Restore</button>
+      <button class="warning small" type="submit">Restore</button>
     </form>
   </span></td>
 </tr>

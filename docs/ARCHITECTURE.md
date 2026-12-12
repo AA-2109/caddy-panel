@@ -20,6 +20,8 @@ its admin API. It runs in the same LXC container as Caddy.
 | `config_service.py` | Safe save pipeline: validate → backup → atomic write → reload → rollback; history |
 | `pihole.py` | Pi-hole v6/v5 local-DNS + Teleporter client (stdlib `urllib` only) |
 | `backup.py` | Caddy archive building, Teleporter filename, audit log |
+| `homelab.py` | Homelab domain suffix rules, panel FQDN, cert SANs/divergence/regeneration |
+| `panel_site.py` | Managed panel site in the Caddyfile: render/plan upsert (create/update/unchanged/conflict/left-alone) + Settings status; routes run it through the safe save pipeline, then Pi-hole decoupled |
 | `starting_script.sh` | Generates panel TLS cert if missing; single source of gunicorn flags |
 
 ## Parser and round-trip safety
@@ -56,7 +58,11 @@ directive from the catalog fails the suite.
 2. Validate/adapt first (`caddy adapt` → admin `POST /adapt` →
    own parser with warning). Failure touches nothing.
 3. No-change saves return without reloading.
-4. Timestamped backup of the current file; prune to `BACKUP_KEEP`.
+4. Timestamped backup of the current file; prune to the effective
+   retention (Settings → Backups to keep in the DB, 1–500,
+   overriding the `BACKUP_KEEP` env default; resolved per prune,
+   most recent backup never deleted; lowering it in Settings
+   prunes immediately under the same lock).
 5. Atomic write (temp file in the Caddyfile directory, fsync,
    preserve mode, `os.replace`, fsync directory).
 6. Reload via admin API `POST /load` (adapted JSON, or Caddyfile

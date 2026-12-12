@@ -102,3 +102,72 @@ def test_adapt_binary_error_is_structured(tmp_path):
     assert caught.value.errors == [{
         "line": 4, "column": None,
         "message": "unrecognized directive: nope"}]
+
+
+def test_double_close_brace_reports_second_brace():
+    # His case: global block ends with `}}` - first closes it,
+    # second is unmatched at line 4 column 2, NOT "unclosed
+    # block" pointing at line 1.
+    with pytest.raises(ParseError) as caught:
+        parse("{\n\tlocal_certs\n\t# comment\n}}\n")
+    assert caught.value.line == 4
+    assert caught.value.column == 2
+    assert caught.value.message == "unmatched closing brace '}'"
+
+
+def test_spaced_double_close_brace():
+    with pytest.raises(ParseError) as caught:
+        parse("{\n\tdebug\n} }\n")
+    assert (caught.value.line, caught.value.column) == (3, 3)
+    assert "unmatched" in caught.value.message
+
+
+def test_close_then_open_same_line():
+    with pytest.raises(ParseError) as caught:
+        parse("a.lan {\n\trespond \"ok\"\n}{\n")
+    assert (caught.value.line, caught.value.column) == (3, 2)
+    assert "after closing brace" in caught.value.message
+
+
+def test_nested_double_close_consumed_by_ancestors():
+    # `}}` closing two nested blocks: both braces accounted for.
+    doc = parse("a.lan {\n\thandle {\n\t\trespond \"ok\"\n\t}}\n")
+    assert doc.validate_errors() == []
+
+
+def test_nested_triple_close_reports_extra():
+    with pytest.raises(ParseError) as caught:
+        parse("a.lan {\n\thandle {\n\t\trespond \"ok\"\n\t}}}\n")
+    assert (caught.value.line, caught.value.column) == (4, 4)
+    assert "unmatched" in caught.value.message
+
+
+def test_braces_in_quotes_placeholders_comments_heredocs_ignored():
+    parse("a.lan {\n\trespond \"}\" 200\n}\n")
+    parse("a.lan {\n\treverse_proxy {$BACKEND}\n}\n")
+    parse("# }\na.lan {\n\trespond \"ok\" # }\n}\n")
+    parse("a.lan {\n\trespond <<EOF\n}\nEOF\n}\n")
+
+
+def test_first_structural_error_wins_over_unclosed():
+    # Extra brace on line 3 is reported even though a later block
+    # is also unclosed.
+    with pytest.raises(ParseError) as caught:
+        parse("a.lan {\n}\n}\nb.lan {\n")
+    assert caught.value.line == 3
+    assert "unmatched" in caught.value.message
+
+
+def test_empty_block_serializes_with_braces():
+    # Add block { } with no subdirectives yet must round-trip as a
+    # real (empty) block, not silently vanish.
+    from caddyfile import apply_model
+    original = "a.lan {\n\treverse_proxy localhost:8080\n}\n"
+    doc = parse(original)
+    model = doc.to_dict()
+    proxy = model["children"][0]["children"][0]
+    proxy["block"] = True
+    proxy["children"] = []
+    out = apply_model(original, model)
+    assert "reverse_proxy localhost:8080 {" in out
+    assert out.count("}") == 2

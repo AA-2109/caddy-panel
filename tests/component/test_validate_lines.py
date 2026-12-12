@@ -140,3 +140,14 @@ def test_warning_ui_hooks(authed):
         "/static/styles.css").get_data(as_text=True)
     assert "span.warning-line" in css
     assert ".node.node-warning" in css
+
+
+def test_validate_double_close_brace_line_4(authed):
+    # His config: global block closed with `}}` on line 4.
+    response = _post(authed["client"], "/api/validate", {
+        "text": "{\n\tlocal_certs\n\t# comment\n}}\n"})
+    assert response.status_code == 400
+    data = response.get_json()
+    assert data["errors"] == [{
+        "line": 4, "column": 2,
+        "message": "unmatched closing brace '}'"}]

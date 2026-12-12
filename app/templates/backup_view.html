@@ -7,11 +7,11 @@
   <a class="btn secondary" href="{{ url_for('history') }}">Back to history</a>
   <form method="post" action="{{ url_for('backup_restore', name=name) }}" onsubmit="return confirm('Restore this backup? The current config is backed up first.')">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit">Restore this backup</button>
+    <button class="warning" type="submit">Restore this backup</button>
   </form>
 </div>
-<section class="card"><h2>Difference from current</h2>
-<p class="muted small">{{ changes }}. Lines with <span class="diff-add-key">+</span> are only in this backup; <span class="diff-del-key">−</span> lines are only in the current config.</p>
+<section class="card"><h2>Changes since this backup</h2>
+<p class="muted small">{{ changes }}. <span class="diff-del-key">−</span> lines were removed since this backup; <span class="diff-add-key">+</span> lines were added since this backup.</p>
 {% if diff_lines %}
 <pre class="diff">{% for line in diff_lines %}<span class="{% if line.startswith('+') and not line.startswith('+++') %}diff-add{% elif line.startswith('-') and not line.startswith('---') %}diff-del{% elif line.startswith('@@') %}diff-hunk{% endif %}">{{ line }}</span>
 {% endfor %}</pre>

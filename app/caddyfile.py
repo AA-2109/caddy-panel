@@ -139,25 +139,31 @@ class _Parser:
         self.lines = text.splitlines(True)
         self.pos = 0
         self.counter = 0
-        self._closing_line = None
-        self._closing_column = None
 
     def _id(self):
         self.counter += 1
         return f"n{self.counter}"
 
     def parse(self):
-        children, closed = self._parse_children(depth=0, top=True)
-        if closed:
-            raise ParseError(
-                "unmatched closing brace '}'",
-                line=self._closing_line,
-                column=self._closing_column)
+        children, closed, _leftover = self._parse_children(
+            depth=0, top=True)
+        # A closing brace at top level raises immediately in
+        # _parse_children (first structural error, at its own
+        # line), so `closed` is never True here.
         doc = Node(id="root", kind="document", children=children,
                    raw=self.text, depth=-1)
         return Document(doc, self.text)
 
     def _parse_children(self, depth, top=False):
+        """Parse sibling nodes until a closing brace or EOF.
+
+        Returns (nodes, closed, leftover): leftover is a list of
+        (line, column) for extra closing braces on the closing
+        line beyond the first (e.g. ``}}``), which belong to
+        ancestor blocks; the caller consumes one per level and an
+        unmatched one at top level is an error at its own
+        position, not a downstream "unclosed block".
+        """
         nodes = []
         while self.pos < len(self.lines):
             raw_line = self.lines[self.pos]
@@ -170,13 +176,24 @@ class _Parser:
                     line_no=line_no, depth=depth))
                 self.pos += 1
                 continue
-            if stripped == "}":
-                if top:
-                    self._closing_line = line_no
-                    self._closing_column = code.index("}") + 1
-                    return nodes, True
+            if stripped.startswith("}"):
+                closes = []
+                i = code.index("}")
+                while i < len(code) and code[i] in "} \t":
+                    if code[i] == "}":
+                        closes.append((line_no, i + 1))
+                    i += 1
+                if code[i:].strip():
+                    raise ParseError(
+                        "unexpected content after closing brace '}'",
+                        line=line_no, column=i + 1)
                 self.pos += 1
-                return nodes, True
+                if top:
+                    line, column = closes[0]
+                    raise ParseError(
+                        "unmatched closing brace '}'",
+                        line=line, column=column)
+                return nodes, True, closes[1:]
             tokens = tokenize(stripped)
             has_block = bool(tokens) and tokens[-1] == "{"
             # Heredocs and line continuations are kept opaque: the
@@ -217,7 +234,8 @@ class _Parser:
                     name = header_tokens[0] if header_tokens else ""
                 args = header_tokens[1:] if kind in (
                     "directive", "matcher") else []
-                children, closed = self._parse_children(depth + 1)
+                children, closed, leftover = self._parse_children(
+                    depth + 1)
                 if not closed:
                     raise ParseError(
                         "unclosed block (missing closing '}')",
@@ -234,6 +252,18 @@ class _Parser:
                     args=args, children=children, raw=raw,
                     comment=comment, block=True, line_no=line_no,
                     depth=depth))
+                if leftover:
+                    # Extra closing braces on the closing line
+                    # (e.g. `}}`): the first closes this block,
+                    # the rest belong to ancestors.  At top level
+                    # the next one is unmatched - report it at
+                    # its own line/column.
+                    if top:
+                        line, column = leftover[0]
+                        raise ParseError(
+                            "unmatched closing brace '}'",
+                            line=line, column=column)
+                    return nodes, True, leftover[1:]
             else:
                 name = tokens[0] if tokens else ""
                 kind = "matcher" if name.startswith("@") else "directive"
@@ -247,7 +277,7 @@ class _Parser:
                     id=self._id(), kind=kind, name=name,
                     args=tokens[1:], raw=raw, comment=comment,
                     opaque=opaque, line_no=line_no, depth=depth))
-        return nodes, False
+        return nodes, False, []
 
 
 class Document:

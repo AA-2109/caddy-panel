@@ -63,5 +63,27 @@ def test_human_size_and_changes():
     assert human_size(2048) == "2.0 KiB"
     assert changes_label(0, 0) == "identical to current"
     assert changes_label(1, 1) == \
-        "1 line added, 1 line removed vs current"
-    assert changes_label(3, 0) == "3 lines added vs current"
+        "1 line removed, 1 line added since backup"
+    assert changes_label(3, 0) == "3 lines added since backup"
+    assert changes_label(0, 4) == "4 lines removed since backup"
+
+
+def test_human_time_dashboard_label():
+    from config_service import format_cert_expiry, human_time
+    moment = datetime(2026, 12, 12, 13, 43, 31, tzinfo=timezone.utc)
+    label = human_time(moment, now=moment + timedelta(minutes=26))
+    # No raw ISO/microseconds; local date + relative, like history.
+    assert "2026-12-12T" not in label and "." not in label.split("·")[0]
+    assert "Dec 2026" in label
+    assert label.endswith("· 26 minutes ago")
+    future = human_time(moment + timedelta(days=400), now=moment)
+    assert future.endswith("· in 1 year")
+
+
+def test_format_cert_expiry_openssl_date():
+    from config_service import format_cert_expiry
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    label = format_cert_expiry("Dec 12 13:43:31 2027 GMT", now=now)
+    assert "Dec 2027" in label and "in 1 year" in label
+    assert format_cert_expiry("") == ""
+    assert format_cert_expiry("garbage") == "garbage"

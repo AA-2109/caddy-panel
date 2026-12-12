@@ -747,7 +747,7 @@ class PiholeClient:
             if status == "elsewhere":
                 conflicts = [r for r in listed.records if r.hostname == name]
                 described = ", ".join(
-                    "%s -> %s" % (r.hostname, r.target if r.is_cname else r.ip)
+                    "-> %s" % (r.target if r.is_cname else r.ip)
                     for r in conflicts
                 )
                 return self._result(

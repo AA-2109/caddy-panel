@@ -174,3 +174,49 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 });
+
+// --- Tooltips --------------------------------------------------------
+// Styled hover/focus tooltips for [data-tip] elements. The tooltip
+// node lives on <body> with fixed positioning so scrollable table
+// containers cannot clip it; it flips below the element near the
+// top of the viewport and clamps horizontally inside the window.
+(function () {
+  let tip = null;
+  function hide() {
+    if (tip) tip.classList.remove("visible");
+  }
+  function show(el) {
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "tooltip";
+      tip.setAttribute("role", "tooltip");
+      document.body.appendChild(tip);
+    }
+    tip.textContent = el.dataset.tip;
+    tip.classList.add("visible");
+    const rect = el.getBoundingClientRect();
+    const width = tip.offsetWidth;
+    const height = tip.offsetHeight;
+    let left = rect.left + rect.width / 2 - width / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+    let top = rect.top - height - 8;
+    if (top < 8) top = rect.bottom + 8;
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+  }
+  // Delegation: structured-editor content renders dynamically.
+  document.addEventListener("mouseover", (event) => {
+    const el = event.target.closest("[data-tip]");
+    if (el) show(el);
+  });
+  document.addEventListener("mouseout", (event) => {
+    if (event.target.closest("[data-tip]")) hide();
+  });
+  document.addEventListener("focusin", (event) => {
+    const el = event.target.closest("[data-tip]");
+    if (el) show(el);
+  });
+  document.addEventListener("focusout", hide);
+  window.addEventListener("scroll", hide, true);
+  window.addEventListener("resize", hide);
+})();

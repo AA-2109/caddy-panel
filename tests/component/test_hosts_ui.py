@@ -22,7 +22,7 @@ def test_pihole_hosts_are_list_rows_with_upstream_and_actions(authed):
     assert "Proxies to" in html
     assert "localhost:8080" in html
     assert "DNS missing" in html
-    assert "app.home.lan → 192.168.1.10" in html
+    assert "Add creates" in html and "192.168.1.10" in html
     assert 'class="small dns-fix" data-hostname="app.home.lan"' in html
     assert "Add DNS record" in html
     assert 'href="https://app.home.lan"' in html
@@ -40,7 +40,10 @@ def test_pihole_host_present_and_elsewhere_states(authed):
     html = authed["client"].get("/pihole").get_data(as_text=True)
     assert '<tr class="status-present">' in html
     assert "DNS present" in html
-    assert "Pi-hole record" in html and "192.168.1.10" in html
+    # Detail sub-line is just the target IP; the column header and
+    # pill already say it's the Pi-hole record.
+    assert "Pi-hole record →" not in html
+    assert "192.168.1.10" in html
     assert '<tr class="status-elsewhere">' in html
     assert "points elsewhere" in html
     assert "192.168.1.99" in html  # current (wrong) target
@@ -133,3 +136,63 @@ def test_status_pill_in_own_column_and_delete_is_red(authed):
     assert '" danger"' in editor_js  # delete icon gets red class
     assert "danger-hover" not in editor_js
     assert '"danger small"' in editor_js  # Remove block is red
+
+
+def test_row_actions_are_consistent_buttons(authed):
+    # Open/Copy/Edit site/Add-Fix all render as bordered buttons,
+    # never plain ghost text links.
+    for path in ("/", "/pihole"):
+        html = authed["client"].get(path).get_data(as_text=True)
+        assert "btn small ghost" not in html, path
+        assert "small ghost" not in html, path
+        assert "btn small secondary" in html, path
+
+
+def test_history_buttons_view_and_yellow_restore(authed):
+    # Seed a backup so history rows render.
+    backup_dir = authed["tmp"] / "backups"
+    backup_dir.mkdir(exist_ok=True)
+    (backup_dir / "Caddyfile.20261212T100000.000000Z.bak").write_text(
+        "x.lan {\n}\n")
+    html = authed["client"].get("/history").get_data(as_text=True)
+    assert 'class="btn secondary small"' in html
+    assert "View diff" in html
+    assert 'class="warning small"' in html
+    assert "Restore" in html
+
+
+def test_record_type_badges_have_tooltips(authed):
+    authed["state"].pihole_records = [
+        "192.168.1.10 app.home.lan",
+        "2001:db8::1 v6.home.lan",
+    ]
+    authed["state"].pihole_cnames = ["alias.home.lan,app.home.lan"]
+    html = authed["client"].get("/pihole").get_data(as_text=True)
+    assert 'data-tip="A record — maps the hostname to an IPv4 address"' in html
+    assert 'data-tip="AAAA record — maps the hostname to an IPv6 address"' in html
+    assert "CNAME record — alias" in html
+    assert 'data-tip="This record matches a site in your Caddyfile"' in html
+    assert 'tabindex="0"' in html
+
+
+def test_editor_no_silent_noop_buttons(authed):
+    editor_js = authed["client"].get(
+        "/static/editor.js").get_data(as_text=True)
+    # Add block creates the empty block immediately and focuses the
+    # subdirective dropdown; empty block is visibly rendered.
+    assert "Empty block" in editor_js
+    assert ".add-select" in editor_js and "select.focus()" in editor_js
+    # Remove block confirms when subdirectives would be lost.
+    assert "subdirective(s)? The directive line is kept" in editor_js
+    assert '"Remove block { }"' in editor_js
+    # Move arrows disabled at boundaries, not dead clicks.
+    assert "Already first" in editor_js
+    assert "Already last" in editor_js
+    assert "up.disabled" in editor_js and "down.disabled" in editor_js
+    # Optional fields have red clear buttons; descriptions tooltip.
+    assert "field-clear" in editor_js
+    assert "desc.dataset.tip" in editor_js
+    css = authed["client"].get(
+        "/static/styles.css").get_data(as_text=True)
+    assert "appearance:none" in css  # select chevron inside field
+    assert "button.warning" in css

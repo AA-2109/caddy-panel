@@ -101,7 +101,48 @@ def test_history_page_human_labels(authed):
     assert response.status_code == 200, response.get_json()
     html = client.get("/history").get_data(as_text=True)
     assert "just now" in html
-    assert "vs current" in html
+    assert "since backup" in html
     assert "View diff" in html
     # Raw filename is secondary (muted small), date is primary.
     assert 'class="muted small mono"' in html
+
+
+def test_change_password_deletes_initial_password_file(authed):
+    client = authed["client"]
+    initial = authed["tmp"] / "INITIAL_ADMIN_PASSWORD"
+    initial.write_text(PASSWORD + "\n")
+    _change(client, PASSWORD, NEW_PASSWORD)
+    assert not initial.exists()
+    html = client.get("/settings").get_data(as_text=True)
+    assert "works. The initial password file was deleted" in html
+
+
+def test_change_password_without_initial_file(authed):
+    # Legacy install: no state-dir file. Change still succeeds and
+    # does not claim a deletion that did not happen.
+    client = authed["client"]
+    _change(client, PASSWORD, NEW_PASSWORD)
+    html = client.get("/settings").get_data(as_text=True)
+    assert "Password changed" in html
+    assert "works. The initial password file was deleted" not in html
+
+
+def test_history_diff_direction_deleted_site_shows_removed(authed):
+    # Backup still has prowlarr, current config deleted it: diff is
+    # backup -> current, so prowlarr lines are red removals.
+    backup_dir = authed["tmp"] / "backups"
+    backup_dir.mkdir(exist_ok=True)
+    current = authed["caddyfile"].read_text()
+    name = "Caddyfile.20261212T100000.000000Z.bak"
+    (backup_dir / name).write_text(
+        current + "\nprowlarr.home.arpa {\n"
+        "\treverse_proxy 192.168.100.32:9696\n}\n")
+    client = authed["client"]
+    html = client.get("/history").get_data(as_text=True)
+    assert "4 lines removed since backup" in html
+    assert "added vs current" not in html
+    view = client.get(f"/history/{name}").get_data(as_text=True)
+    assert "Changes since this backup" in view
+    assert "were removed since this backup" in view
+    assert "-prowlarr.home.arpa {" in view
+    assert "+prowlarr.home.arpa" not in view
