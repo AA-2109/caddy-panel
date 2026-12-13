@@ -211,6 +211,10 @@ systemd unit additionally restricts writes to `/etc/caddy` and
 > `CADDY_ADMIN_URL=https://<caddy-host>:2020`,
 > `CADDY_ADMIN_TOKEN=<token>`, and
 > `CADDY_ADMIN_TLS_FINGERPRINT=<fingerprint the guard printed>`.
+> If the guard is installed on the **same host** as the panel, its
+> installer does this for you: it writes all three vars into
+> `/etc/caddy-panel/caddy-panel.env` automatically (and restarts
+> the panel only if they changed), so no token copying is needed.
 > The token is sent as a bearer header, never logged or shown
 > (dashboard shows only "token configured").
 
