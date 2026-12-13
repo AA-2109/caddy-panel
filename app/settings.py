@@ -115,6 +115,14 @@ class AppConfig:
     pihole_timeout: float
     caddy_data_dir: str
     audit_log: str
+    # Bearer token for caddy-admin-guard when the admin API is
+    # reached through it (panel on another host). Empty = direct
+    # loopback admin API. Never shown in the UI.
+    caddy_admin_token: str = ""
+    # SHA-256 fingerprint pin for the guard's self-signed cert.
+    caddy_admin_tls_fingerprint: str = ""
+    # Skip TLS verification for the admin API (prefer fingerprint).
+    caddy_admin_insecure_tls: bool = False
     homelab_domain: str = ""
     panel_hostname: str = ""
     # Upstream the managed panel site reverse-proxies to. Empty =
@@ -142,6 +150,13 @@ class AppConfig:
             "caddy_admin_url": os.getenv(
                 "CADDY_ADMIN_URL", "http://127.0.0.1:2019").rstrip("/"),
             "caddy_bin": os.getenv("CADDY_BIN", "caddy").strip(),
+            "caddy_admin_token": os.getenv(
+                "CADDY_ADMIN_TOKEN", "").strip(),
+            "caddy_admin_tls_fingerprint": os.getenv(
+                "CADDY_ADMIN_TLS_FINGERPRINT", "").strip(),
+            "caddy_admin_insecure_tls": os.getenv(
+                "CADDY_ADMIN_INSECURE_TLS", "").strip()
+                in ("1", "true"),
             "backup_dir": os.getenv(
                 "BACKUP_DIR", os.path.join(DATA_DIR, "backups")),
             "backup_keep": resolve_backup_keep(

@@ -204,7 +204,15 @@ systemd unit additionally restricts writes to `/etc/caddy` and
 > authentication** — it must stay bound to localhost (Caddy's
 > default). Never expose it on the LAN; the panel is the
 > authenticated front door. If you moved the admin endpoint, set
-> `CADDY_ADMIN_URL` in the env file.
+> `CADDY_ADMIN_URL` in the env file. If the panel runs on a
+> **different host** than Caddy, put
+> [caddy-admin-guard](https://github.com/AA-2109/caddy-admin-guard)
+> next to Caddy and point the panel at it:
+> `CADDY_ADMIN_URL=https://<caddy-host>:2020`,
+> `CADDY_ADMIN_TOKEN=<token>`, and
+> `CADDY_ADMIN_TLS_FINGERPRINT=<fingerprint the guard printed>`.
+> The token is sent as a bearer header, never logged or shown
+> (dashboard shows only "token configured").
 
 ## Run with Docker
 
@@ -429,7 +437,10 @@ installed via `lxc/install.sh`):
 | `HOST_IP` | detected | Container IP; TLS SAN + default DNS record IP |
 | `CONTAINER_PORT` / `APP_PORT` | `8443` | HTTPS port the panel listens on (`APP_PORT` wins if both are set) |
 | `CADDYFILE_PATH` | `/etc/caddy/Caddyfile` | Caddyfile to manage |
-| `CADDY_ADMIN_URL` | `http://127.0.0.1:2019` | Caddy admin API (keep it on localhost or a private Docker network — never publish it) |
+| `CADDY_ADMIN_URL` | `http://127.0.0.1:2019` | Caddy admin API (keep it on loopback — never publish it; or a caddy-admin-guard `https://…:2020` URL) |
+| `CADDY_ADMIN_TOKEN` | — | Bearer token for caddy-admin-guard; sent on every admin API call, never logged/shown |
+| `CADDY_ADMIN_TLS_FINGERPRINT` | — | SHA-256 fingerprint pin for the guard's self-signed certificate |
+| `CADDY_ADMIN_INSECURE_TLS` | off | Skip admin API TLS verification (prefer fingerprint pinning) |
 | `CADDY_BIN` | `caddy` | Caddy binary for adapt/reload fallback; empty = no local binary, validate via the admin API only (Docker image default) |
 | `BACKUP_DIR` | `<project>/data/backups` | Timestamped Caddyfile backups |
 | `BACKUP_KEEP` | `20` | Backups to retain (1–500); initial default — the Settings → Backups to keep value overrides it once saved |

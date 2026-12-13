@@ -78,6 +78,17 @@ not add an `admin` global option that exposes it, and do not
 port-forward 2019. The panel never proxies or exposes the admin
 API — it only talks to it from inside the container.
 
+The one supported exception is
+[caddy-admin-guard](https://github.com/AA-2109/caddy-admin-guard):
+a TLS + bearer-token proxy running next to Caddy, for panels on a
+different host. Set `CADDY_ADMIN_URL=https://<caddy-host>:2020`,
+`CADDY_ADMIN_TOKEN`, and pin the guard certificate with
+`CADDY_ADMIN_TLS_FINGERPRINT` (`CADDY_ADMIN_INSECURE_TLS=1` skips
+verification and is not recommended — a LAN man-in-the-middle
+could steal the token). The token is sent only as an
+`Authorization: Bearer` header to the configured admin URL, is
+never logged, and the UI shows only a "token configured" badge.
+
 ## Filesystem permissions
 
 - The panel runs as the unprivileged `caddypanel` user under a

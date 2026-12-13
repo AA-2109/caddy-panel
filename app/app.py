@@ -46,7 +46,11 @@ def create_app(overrides=None):
         store.set_setting(auth.PASSWORD_HASH_SETTING, None)
         store.delete_other_sessions(None)
     os.makedirs(cfg.backup_dir, exist_ok=True)
-    client = CaddyClient(cfg.caddy_admin_url, cfg.caddy_bin)
+    client = CaddyClient(
+        cfg.caddy_admin_url, cfg.caddy_bin,
+        admin_token=cfg.caddy_admin_token,
+        tls_fingerprint=cfg.caddy_admin_tls_fingerprint,
+        insecure_tls=cfg.caddy_admin_insecure_tls)
     service = ConfigService(
         cfg.caddyfile_path, cfg.backup_dir, client,
         # Resolved per prune: Settings value (DB) wins over the

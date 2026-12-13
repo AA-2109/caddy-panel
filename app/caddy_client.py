@@ -1,16 +1,21 @@
 """Client for the Caddy binary and the Caddy admin API.
 
 The admin API has no authentication, so it must stay unreachable
-from untrusted networks: localhost (Caddy's default, LXC install)
-or a private Docker network shared only with the panel container
-(panel-only Docker image). This panel never exposes it; it only
-talks to it. With an empty caddy_bin there is no local binary and
-validation goes through the admin API of the real Caddy.
+from untrusted networks: localhost (Caddy's default, LXC install),
+host loopback via a loopback-only Docker port publish, or behind
+caddy-admin-guard (https + bearer token, CADDY_ADMIN_TOKEN) when
+the panel runs on a different host than Caddy. This panel never
+exposes it; it only talks to it. With an empty caddy_bin there is
+no local binary and validation goes through the admin API of the
+real Caddy.
 """
+import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import tempfile
 import urllib.error
@@ -87,15 +92,71 @@ class AdaptResult:
     warnings: list = field(default_factory=list)
 
 
+def _normalize_fingerprint(value):
+    return re.sub(r"[^0-9a-fA-F]", "", value or "").lower()
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS connection that pins the peer certificate by SHA-256
+    fingerprint (for caddy-admin-guard's self-signed cert). Chain
+    validation is off; the fingerprint is the trust anchor."""
+
+    def __init__(self, *args, fingerprint="", **kwargs):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        kwargs["context"] = context
+        super().__init__(*args, **kwargs)
+        self._fingerprint = fingerprint
+
+    def connect(self):
+        super().connect()
+        der = self.sock.getpeercert(binary_form=True)
+        actual = hashlib.sha256(der).hexdigest()
+        if actual != self._fingerprint:
+            self.close()
+            raise ssl.SSLError(
+                "admin API TLS fingerprint mismatch: got "
+                + ":".join(actual[i:i + 2] for i in range(0, len(actual), 2)).upper())
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, fingerprint):
+        super().__init__()
+        self._fingerprint = fingerprint
+
+    def https_open(self, req):
+        return self.do_open(
+            lambda host, **kw: _PinnedHTTPSConnection(
+                host, fingerprint=self._fingerprint, **kw),
+            req)
+
+
 class CaddyClient:
     def __init__(self, admin_url="http://127.0.0.1:2019",
                  caddy_bin="caddy", timeout=10, urlopen=None,
-                 runner=None):
+                 runner=None, admin_token="",
+                 tls_fingerprint="", insecure_tls=False):
         self.admin_url = admin_url.rstrip("/")
         self.caddy_bin = caddy_bin
         self.timeout = timeout
-        self._urlopen = urlopen or urllib.request.urlopen
+        self.admin_token = (admin_token or "").strip()
+        self.tls_fingerprint = _normalize_fingerprint(tls_fingerprint)
+        self.insecure_tls = bool(insecure_tls)
         self._runner = runner or subprocess.run
+        if urlopen is not None:
+            self._urlopen = urlopen
+        elif self.tls_fingerprint:
+            self._urlopen = urllib.request.build_opener(
+                _PinnedHTTPSHandler(self.tls_fingerprint)).open
+        elif self.insecure_tls:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            self._urlopen = urllib.request.build_opener(
+                urllib.request.HTTPSHandler(context=context)).open
+        else:
+            self._urlopen = urllib.request.urlopen
 
     # --- binary -------------------------------------------------------
     def binary_path(self):
@@ -158,6 +219,10 @@ class CaddyClient:
             self.admin_url + path, data=body, method=method)
         if content_type:
             request.add_header("Content-Type", content_type)
+        if self.admin_token:
+            # caddy-admin-guard bearer token. Never logged/shown.
+            request.add_header(
+                "Authorization", f"Bearer {self.admin_token}")
         try:
             with self._urlopen(request, timeout=self.timeout) as response:
                 return response.status, response.read()
@@ -175,6 +240,7 @@ class CaddyClient:
         """Dashboard status; never raises for an unreachable API."""
         result = {
             "admin_url": self.admin_url,
+            "token_configured": bool(self.admin_token),
             "reachable": False,
             "error": None,
             "version": self.version(),

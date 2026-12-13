@@ -3,8 +3,13 @@
 Caddy Panel is a small Flask app (vanilla JS frontend, no build
 step) that manages one Caddyfile on disk and reloads Caddy through
 its admin API. It runs next to Caddy: in the same LXC container,
-or as a panel-only Docker container sharing Caddy's config
-volume and private network.
+or as a panel-only Docker container sharing Caddy's config volume
+and reaching the admin API on host loopback. It can also run on a
+different host than Caddy when the admin API is fronted by
+caddy-admin-guard (`CADDY_ADMIN_URL=https://…:2020` +
+`CADDY_ADMIN_TOKEN` bearer header + optional
+`CADDY_ADMIN_TLS_FINGERPRINT` certificate pinning in
+`caddy_client.py`; the token is never logged or rendered).
 
 ## Modules (`app/`)
 

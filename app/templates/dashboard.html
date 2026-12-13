@@ -14,7 +14,7 @@
       <p class="small muted">{{ status.error }}</p>
     {% endif %}
     <dl class="facts">
-      <dt>Admin URL</dt><dd><code>{{ status.admin_url }}</code></dd>
+      <dt>Admin URL</dt><dd><code>{{ status.admin_url }}</code>{% if status.token_configured %} <span class="badge ok" title="Requests carry a caddy-admin-guard bearer token">token configured</span>{% endif %}</dd>
       <dt>Binary</dt><dd><code>{{ status.binary or "not found" }}</code></dd>
       <dt>Version</dt><dd>{{ status.version or "unknown" }}</dd>
     </dl>
