@@ -16,7 +16,7 @@ hostnames (so `app.home.lan` resolves on your LAN), and download
 **backups**: a Caddy configuration archive and Pi-hole's Teleporter
 export, as two separate files.
 
-Current version: **1.1.0** (see [`VERSION`](VERSION) and
+Current version: **1.1.1** (see [`VERSION`](VERSION) and
 [`CHANGELOG.md`](CHANGELOG.md); the running
 version is also shown in the panel footer). This is a homelab
 tool: issues and pull requests are welcome, but there is no

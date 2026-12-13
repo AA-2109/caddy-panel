@@ -98,7 +98,7 @@ def test_version_file_matches_app_version():
     import version
 
     assert (REPO_ROOT / "VERSION").read_text(
-        encoding="utf-8").strip() == version.__version__ == "1.1.0"
+        encoding="utf-8").strip() == version.__version__ == "1.1.1"
     assert 'cp -a "$SOURCE_DIR/VERSION" "$APP_HOME/VERSION"' in _text()
 
 

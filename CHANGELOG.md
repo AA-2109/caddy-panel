@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 — 2026-12-13
+## 1.1.1 — 2026-12-13
 
 - Multiple Pi-holes: configure up to eight Pi-hole instances
   (Settings), with per-instance connection tests whose results now
