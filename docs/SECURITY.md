@@ -89,6 +89,18 @@ could steal the token). The token is sent only as an
 `Authorization: Bearer` header to the configured admin URL, is
 never logged, and the UI shows only a "token configured" badge.
 
+**Settings → Caddy admin API** shows the effective URL, token
+state, fingerprint, and insecure-TLS flag with their source, and
+can override the environment per field. A token saved there is
+stored plaintext in the panel state database (mode 0600, like
+Pi-hole passwords) because the panel must send it; it is never
+rendered back into HTML. Clearing a saved value falls back to
+the environment. Saved changes apply immediately, and the card's
+Test connection reports unreachable / fingerprint mismatch /
+guard-rejected-token (401) distinctly. Anyone with panel access
+can repoint the admin URL — the same trust level as editing the
+Caddyfile itself — so the panel login remains the front door.
+
 ## Filesystem permissions
 
 - The panel runs as the unprivileged `caddypanel` user under a

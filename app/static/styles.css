@@ -151,6 +151,10 @@ textarea{font-family:var(--mono);font-size:.88rem;line-height:1.55;
 .checkbox{display:flex;gap:.55rem;align-items:flex-start;margin:.6rem 0;
   color:var(--text);font-weight:400;cursor:pointer}
 .checkbox input{width:auto;margin-top:.22rem;accent-color:var(--accent)}
+.field-error{color:var(--danger);font-size:.87rem;margin:.35rem 0 0}
+input[aria-invalid="true"]{border-color:var(--danger)}
+.source-hint{color:var(--faint);font-size:.82rem;margin:.3rem 0 0}
+.warn-text{color:var(--warn)}
 .field{min-width:0}
 .field>label{margin:0 0 .3rem;font-size:.74rem;font-weight:650;
   text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}

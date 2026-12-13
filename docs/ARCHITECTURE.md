@@ -9,7 +9,18 @@ different host than Caddy when the admin API is fronted by
 caddy-admin-guard (`CADDY_ADMIN_URL=https://…:2020` +
 `CADDY_ADMIN_TOKEN` bearer header + optional
 `CADDY_ADMIN_TLS_FINGERPRINT` certificate pinning in
-`caddy_client.py`; the token is never logged or rendered).
+`caddy_client.py`; the token is never logged or rendered). Those
+env vars are initial defaults: **Settings → Caddy admin API**
+overrides them per field from the DB (`admin_api_*` keys;
+resolution in `settings.resolve_admin_api_settings`), and routes
+reconfigure the shared `CaddyClient` per request when the
+effective values change, so saves apply without a restart.
+Clearing a saved value — or saving a value identical to the
+environment — falls back to following the environment, which
+keeps guard-installer env updates (e.g. fingerprint rotation)
+effective. The card's test button probes `GET /config/` with the
+form values via a throwaway client and reports unreachable /
+fingerprint mismatch / 401 distinctly.
 
 ## Modules (`app/`)
 

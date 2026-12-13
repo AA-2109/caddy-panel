@@ -10,7 +10,7 @@ import auth
 import backup as backup_mod
 import homelab
 import panel_site
-from caddy_client import CaddyError, ValidationError
+from caddy_client import CaddyClient, CaddyError, ValidationError
 from caddyfile import ParseError, apply_model, parse
 from catalog import CATALOG, catalog_counts
 from config_service import (SaveError, changes_label,
@@ -18,7 +18,10 @@ from config_service import (SaveError, changes_label,
                             format_cert_expiry)
 from pihole import (PiholeClient, aggregate_dns_status,
                     extract_hostnames, normalize_piholes)
-from settings import parse_backup_keep, resolve_backup_keep
+from settings import (ADMIN_API_DB_KEYS, fingerprint_key,
+                      normalize_admin_fingerprint,
+                      normalize_admin_url, parse_backup_keep,
+                      resolve_admin_api_settings, resolve_backup_keep)
 
 
 def register(app, cfg, store, bcrypt, password_hash, client, service):
@@ -78,6 +81,62 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
         """Effective backups-to-keep: DB setting wins, env default."""
         return resolve_backup_keep(
             store.get_setting("backup_keep", None), cfg.backup_keep)
+
+    # --- Caddy admin API / caddy-admin-guard --------------------------------
+    # Env vars are the initial defaults (the guard installer
+    # writes them into the panel env file); values saved in
+    # Settings win per field and apply immediately — the shared
+    # client is reconfigured per request when they change, so
+    # saves, reloads, dashboard and backups all follow without a
+    # restart. The token is stored in the DB like Pi-hole
+    # passwords (the panel must send it) and never rendered.
+    def admin_api_settings():
+        stored = store.get_settings("admin_api_")
+        return resolve_admin_api_settings(stored, {
+            "url": cfg.caddy_admin_url,
+            "token": cfg.caddy_admin_token,
+            "fingerprint": cfg.caddy_admin_tls_fingerprint,
+            "insecure_tls": cfg.caddy_admin_insecure_tls,
+            "url_from_env": cfg.caddy_admin_url_from_env,
+        })
+
+    def sync_admin_client():
+        values = admin_api_settings()
+        if (client.admin_url != values["url"]
+                or client.admin_token != values["token"]
+                or client.tls_fingerprint
+                != fingerprint_key(values["fingerprint"])
+                or client.insecure_tls != values["insecure_tls"]):
+            client.configure(
+                values["url"], values["token"],
+                values["fingerprint"], values["insecure_tls"])
+        return values
+
+    @app.before_request
+    def _sync_admin_client():
+        sync_admin_client()
+
+    def admin_api_view(values=None, submitted=None):
+        """Template-safe admin API settings (never the token)."""
+        values = values or admin_api_settings()
+        view = {
+            "url": values["url"],
+            "url_source": values["url_source"],
+            "token_configured": values["token_configured"],
+            "token_source": values["token_source"],
+            "fingerprint": values["fingerprint"],
+            "fingerprint_source": values["fingerprint_source"],
+            "insecure_tls": values["insecure_tls"],
+            "insecure_source": values["insecure_source"],
+            "env_url": cfg.caddy_admin_url,
+            "env_fingerprint": cfg.caddy_admin_tls_fingerprint,
+            "env_token_configured": bool(cfg.caddy_admin_token),
+        }
+        if submitted:
+            # Re-render after a validation error with what the
+            # user typed (token excluded on purpose).
+            view.update(submitted)
+        return view
 
     # --- Homelab domain / panel certificate -------------------------------
     def homelab_settings():
@@ -478,8 +537,12 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             site.pop("node", None)
         if parse_error:
             flash(f"Caddyfile parse error: {parse_error}", "error")
+        status = client.status()
+        admin = admin_api_settings()
+        status["url_source"] = admin["url_source"]
+        status["token_source"] = admin["token_source"]
         return render_template(
-            "dashboard.html", status=client.status(),
+            "dashboard.html", status=status,
             file_info=service.file_info(), sites=sites,
             global_options=document.global_options(),
             snippets=document.snippets(),
@@ -632,24 +695,103 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             caddy_hostnames=set(hostnames),
             host_statuses=host_statuses)
 
-    @app.route("/settings")
-    @login_required
-    def settings_page():
+    def _settings_context(admin_submitted=None,
+                          admin_errors=None):
         values = pihole_settings()
-        return render_template(
-            "settings.html",
-            pihole={"entries": [
+        return {
+            "pihole": {"entries": [
                         {"name": e["name"], "url": e["url"],
                          "password_set": bool(e["password"])}
                         for e in values["piholes"]],
                     "record_ip": values["record_ip"]},
-            homelab=homelab_settings(),
-            panel_site=panel_site_status(),
-            backup_keep=backup_keep_setting(),
-            cert=cert_status(),
-            password_changed=auth.password_changed_in_panel(store),
-            config=cfg,
-            fingerprint=auth.cert_fingerprint(cfg.tls_cert))
+            "admin_api": admin_api_view(
+                submitted=admin_submitted),
+            "admin_api_errors": admin_errors or {},
+            "homelab": homelab_settings(),
+            "panel_site": panel_site_status(),
+            "backup_keep": backup_keep_setting(),
+            "cert": cert_status(),
+            "password_changed":
+                auth.password_changed_in_panel(store),
+            "config": cfg,
+            "fingerprint": auth.cert_fingerprint(cfg.tls_cert),
+        }
+
+    @app.route("/settings")
+    @login_required
+    def settings_page():
+        return render_template(
+            "settings.html", **_settings_context())
+
+    @app.route("/settings/admin-api", methods=["POST"])
+    @login_required
+    def settings_admin_api():
+        # Blank URL/fingerprint clears the saved value and falls
+        # back to the environment; a value identical to the
+        # environment also keeps following the environment (so a
+        # guard reinstall rotating the fingerprint in the env
+        # file is picked up). Blank token keeps the saved one;
+        # the clear checkbox removes it (env token, if any, then
+        # applies again).
+        raw_url = request.form.get("admin_api_url", "").strip()
+        raw_token = request.form.get("admin_api_token", "")
+        clear_token = bool(request.form.get("clear_admin_token"))
+        raw_fingerprint = request.form.get(
+            "admin_api_fingerprint", "").strip()
+        insecure = bool(request.form.get("admin_api_insecure_tls"))
+        errors = {}
+        url = ""
+        if raw_url:
+            try:
+                url = normalize_admin_url(raw_url)
+            except ValueError as exc:
+                errors["url"] = str(exc)
+        fingerprint = ""
+        if raw_fingerprint:
+            try:
+                fingerprint = normalize_admin_fingerprint(
+                    raw_fingerprint)
+            except ValueError as exc:
+                errors["fingerprint"] = str(exc)
+        if errors:
+            # Nothing saved; re-render pointing at the fields,
+            # keeping the typed values (never the token).
+            return render_template(
+                "settings.html",
+                **_settings_context(
+                    admin_submitted={
+                        "url": raw_url,
+                        "fingerprint": raw_fingerprint,
+                        "insecure_tls": insecure,
+                    },
+                    admin_errors=errors)), 400
+        store.set_setting(
+            ADMIN_API_DB_KEYS["url"],
+            None if not url or url == cfg.caddy_admin_url
+            else url)
+        store.set_setting(
+            ADMIN_API_DB_KEYS["fingerprint"],
+            None if not fingerprint or fingerprint_key(fingerprint)
+            == fingerprint_key(cfg.caddy_admin_tls_fingerprint)
+            else fingerprint)
+        if clear_token:
+            store.set_setting(ADMIN_API_DB_KEYS["token"], None)
+        elif raw_token.strip():
+            store.set_setting(
+                ADMIN_API_DB_KEYS["token"], raw_token.strip())
+        store.set_setting(
+            ADMIN_API_DB_KEYS["insecure_tls"],
+            None if insecure == cfg.caddy_admin_insecure_tls
+            else ("1" if insecure else "0"))
+        values = sync_admin_client()
+        backup_mod.audit(
+            cfg.audit_log, "admin-api-settings-saved",
+            f"url={values['url']} "
+            f"token_configured={values['token_configured']} "
+            f"ip={request.remote_addr}")
+        flash("Caddy admin API settings saved. "
+              "They apply immediately.", "success")
+        return redirect(url_for("settings_page"))
 
     @app.route("/settings/pihole", methods=["POST"])
     @login_required
@@ -1047,6 +1189,54 @@ def register(app, cfg, store, bcrypt, password_hash, client, service):
             version=results[0]["version"] if results else None,
             status=results[0]["status"] if results else None,
             results=results), (200 if ok else 502)
+
+    @app.route("/api/admin-api/test", methods=["POST"])
+    @login_required
+    def api_admin_api_test():
+        # Settings card test: current form values, unsaved
+        # allowed. Blank URL/fingerprint fall back to the
+        # effective settings; blank token uses the effective
+        # token, unless "clear saved token" is checked, in which
+        # case only the environment token (if any) is sent.
+        payload = request.get_json(silent=True) or {}
+        effective = admin_api_settings()
+        raw_url = str(payload.get("admin_api_url") or "").strip()
+        try:
+            url = (normalize_admin_url(raw_url) if raw_url
+                   else effective["url"])
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc),
+                           field="url"), 400
+        raw_fingerprint = str(
+            payload.get("admin_api_fingerprint") or "").strip()
+        # The form is prefilled with the effective fingerprint,
+        # so a blank field means "test without a pin" only when
+        # the user cleared it; distinguish via explicit flag.
+        if payload.get("fingerprint_provided"):
+            try:
+                fingerprint = normalize_admin_fingerprint(
+                    raw_fingerprint)
+            except ValueError as exc:
+                return jsonify(ok=False, error=str(exc),
+                               field="fingerprint"), 400
+        else:
+            fingerprint = effective["fingerprint"]
+        token = str(payload.get("admin_api_token") or "").strip()
+        if not token:
+            token = (cfg.caddy_admin_token
+                     if payload.get("clear_admin_token")
+                     else effective["token"])
+        insecure = bool(payload.get(
+            "admin_api_insecure_tls", effective["insecure_tls"]))
+        probe = CaddyClient(
+            url, cfg.caddy_bin, timeout=5, admin_token=token,
+            tls_fingerprint=fingerprint, insecure_tls=insecure)
+        result = probe.test_connection()
+        return jsonify(
+            ok=result["ok"], message=result["message"],
+            status=result["status"],
+            version=result["version"]), (
+                200 if result["ok"] else 502)
 
     @app.route("/api/pihole/fix", methods=["POST"])
     @login_required

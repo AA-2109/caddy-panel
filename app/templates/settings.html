@@ -2,7 +2,7 @@
 {% block title %}Settings · Caddy Panel{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Settings</h1>
-<p class="sub">Pi-hole connection and the panel's configured paths.</p></div>
+<p class="sub">Admin password, homelab domain, Pi-hole, Caddy admin API and the panel's configured paths.</p></div>
 <section class="card">
   <h2>Admin password</h2>
   {% if password_changed %}
@@ -105,11 +105,45 @@
   </form>
 </section>
 
+<section class="card" id="admin-api">
+  <h2>Caddy admin API</h2>
+  <p class="muted small">How the panel talks to Caddy: directly on loopback (<code>http://127.0.0.1:2019</code>, same host), or through <a href="https://github.com/AA-2109/caddy-admin-guard" target="_blank" rel="noopener noreferrer">caddy-admin-guard</a> with a bearer token and TLS fingerprint pin when Caddy runs on a different host. The <code>CADDY_ADMIN_*</code> environment variables are the initial defaults — the guard installer writes them into the panel env file — and values saved here override them per field and apply immediately, no restart. Clearing a saved value falls back to the environment. The token is stored in the panel state database (mode 0600) like Pi-hole passwords and is never shown again.</p>
+  <form method="post" action="{{ url_for('settings_admin_api') }}" id="admin-api-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="admin_api_url">Admin API URL</label>
+    <input id="admin_api_url" name="admin_api_url" value="{{ admin_api.url }}"
+           placeholder="http://127.0.0.1:2019 or https://192.168.1.10:2020"
+           {% if admin_api_errors.url %}aria-invalid="true"{% endif %}>
+    {% if admin_api_errors.url %}<p class="field-error">{{ admin_api_errors.url }}</p>{% endif %}
+    <p class="source-hint">{% if admin_api.url_source == 'panel' %}Saved in panel — clear the field and save to fall back to the environment value <code>{{ admin_api.env_url }}</code>.{% elif admin_api.url_source == 'environment' %}From environment (<code>CADDY_ADMIN_URL</code>).{% else %}Built-in default; <code>CADDY_ADMIN_URL</code> is not set.{% endif %}</p>
+    <label for="admin_api_token">Bearer token <span class="muted">(caddy-admin-guard)</span></label>
+    <input id="admin_api_token" name="admin_api_token" type="password" autocomplete="new-password"
+           placeholder="{{ 'Saved — leave blank to keep' if admin_api.token_configured else 'Not set' }}">
+    <p class="source-hint">{% if admin_api.token_configured %}<span class="badge ok">token configured</span> {% if admin_api.token_source == 'panel' %}Saved in panel.{% else %}From environment (<code>CADDY_ADMIN_TOKEN</code>){% if admin_api.env_token_configured %} — saving a token here overrides it{% endif %}.{% endif %}{% else %}No token configured — direct loopback admin API needs none.{% endif %}</p>
+    {% if admin_api.token_source == 'panel' %}
+    <label class="checkbox"><input type="checkbox" name="clear_admin_token" value="1"> Clear saved token{% if admin_api.env_token_configured %} <span class="muted">(the environment token then applies again)</span>{% endif %}</label>
+    {% endif %}
+    <label for="admin_api_fingerprint">TLS fingerprint <span class="muted">(SHA-256 pin, optional)</span></label>
+    <input id="admin_api_fingerprint" name="admin_api_fingerprint" value="{{ admin_api.fingerprint }}"
+           placeholder="AA:BB:CC:… (64 hex characters)"
+           {% if admin_api_errors.fingerprint %}aria-invalid="true"{% endif %}>
+    {% if admin_api_errors.fingerprint %}<p class="field-error">{{ admin_api_errors.fingerprint }}</p>{% endif %}
+    <p class="source-hint">{% if admin_api.fingerprint %}{% if admin_api.fingerprint_source == 'panel' %}Saved in panel — clear the field and save to fall back to the environment{% if admin_api.env_fingerprint %} value{% else %} (no pin){% endif %}.{% else %}From environment (<code>CADDY_ADMIN_TLS_FINGERPRINT</code>).{% endif %}{% else %}No pin — the guard's self-signed certificate is not verified by fingerprint.{% endif %}</p>
+    <label class="checkbox"><input type="checkbox" name="admin_api_insecure_tls" value="1" {% if admin_api.insecure_tls %}checked{% endif %}> <span>Skip TLS verification <span class="warn-text">(not recommended — prefer the fingerprint pin above)</span></span></label>
+    <p class="source-hint">{% if admin_api.insecure_source == 'panel' %}Saved in panel.{% else %}From environment (<code>CADDY_ADMIN_INSECURE_TLS</code>).{% endif %}</p>
+    <div class="toolbar">
+      <button class="secondary" id="admin-api-test-btn" type="button">Test connection</button>
+      <button type="submit">Save admin API settings</button>
+    </div>
+    <div class="result admin-api-test-result" role="status"></div>
+  </form>
+</section>
+
 <section class="card">
   <h2>Panel &amp; Caddy paths</h2>
   <dl class="facts">
     <dt>Caddyfile</dt><dd><code>{{ config.caddyfile_path }}</code></dd>
-    <dt>Caddy admin API</dt><dd><code>{{ config.caddy_admin_url }}</code> <span class="muted">(assumed localhost-only)</span></dd>
+    <dt>Caddy admin API</dt><dd><code>{{ admin_api.url }}</code> <span class="muted">({% if admin_api.url_source == 'panel' %}saved in panel{% elif admin_api.url_source == 'environment' %}from environment{% else %}default{% endif %}{% if admin_api.token_configured %}, token configured{% endif %}; change in <a href="#admin-api">Caddy admin API</a> above)</span></dd>
     <dt>Caddy binary</dt><dd><code>{{ config.caddy_bin }}</code></dd>
     <dt>Backups</dt><dd><code>{{ config.backup_dir }}</code> <span class="muted">(keep {{ backup_keep }})</span></dd>
     <dt>Certificate fingerprint</dt>

@@ -137,15 +137,28 @@ class CaddyClient:
                  caddy_bin="caddy", timeout=10, urlopen=None,
                  runner=None, admin_token="",
                  tls_fingerprint="", insecure_tls=False):
-        self.admin_url = admin_url.rstrip("/")
         self.caddy_bin = caddy_bin
         self.timeout = timeout
+        self._runner = runner or subprocess.run
+        # Injected opener (tests) is kept across configure() calls.
+        self._custom_urlopen = urlopen
+        self.configure(admin_url, admin_token, tls_fingerprint,
+                       insecure_tls)
+
+    def configure(self, admin_url, admin_token="",
+                  tls_fingerprint="", insecure_tls=False):
+        """(Re)point the client at an admin API endpoint.
+
+        Settings saved in the panel apply immediately, without a
+        restart: routes resolve the effective settings per request
+        and call this when they changed.
+        """
+        self.admin_url = str(admin_url).rstrip("/")
         self.admin_token = (admin_token or "").strip()
         self.tls_fingerprint = _normalize_fingerprint(tls_fingerprint)
         self.insecure_tls = bool(insecure_tls)
-        self._runner = runner or subprocess.run
-        if urlopen is not None:
-            self._urlopen = urlopen
+        if self._custom_urlopen is not None:
+            self._urlopen = self._custom_urlopen
         elif self.tls_fingerprint:
             self._urlopen = urllib.request.build_opener(
                 _PinnedHTTPSHandler(self.tls_fingerprint)).open
@@ -270,6 +283,100 @@ class CaddyClient:
                     "routes": len(server.get("routes", [])),
                 })
         return result
+
+    def test_connection(self):
+        """Probe GET /config/ for the Settings test button.
+
+        Never raises. Returns {ok, status, message, version} with
+        status one of "ok", "unauthorized" (guard rejected the
+        token), "fingerprint-mismatch", "tls-error",
+        "unreachable", "http-error". The token never appears in
+        the message.
+        """
+        request = urllib.request.Request(
+            self.admin_url + "/config/", method="GET")
+        if self.admin_token:
+            request.add_header(
+                "Authorization", f"Bearer {self.admin_token}")
+        try:
+            with self._urlopen(request,
+                               timeout=self.timeout) as response:
+                body = response.read()
+        except urllib.error.HTTPError as exc:
+            exc.read()
+            if exc.code in (401, 403):
+                return {
+                    "ok": False, "status": "unauthorized",
+                    "version": None,
+                    "message": (
+                        f"Unauthorized (HTTP {exc.code}): "
+                        "caddy-admin-guard rejected the bearer "
+                        "token. Check the token matches the one "
+                        "the guard was installed with.")}
+            return {
+                "ok": False, "status": "http-error",
+                "version": None,
+                "message": (
+                    f"Admin API at {self.admin_url} returned "
+                    f"HTTP {exc.code}. Is that URL really the "
+                    "Caddy admin API (or caddy-admin-guard)?")}
+        except ssl.SSLError as exc:
+            if "fingerprint mismatch" in str(exc):
+                return {
+                    "ok": False, "status": "fingerprint-mismatch",
+                    "version": None,
+                    "message": (
+                        "TLS fingerprint mismatch: the server "
+                        "certificate does not match the pinned "
+                        f"fingerprint. {exc}")}
+            return {
+                "ok": False, "status": "tls-error",
+                "version": None,
+                "message": f"TLS error talking to "
+                           f"{self.admin_url}: {exc}"}
+        except (urllib.error.URLError, OSError) as exc:
+            # URLError wraps TLS failures in .reason.
+            reason = getattr(exc, "reason", exc)
+            if isinstance(reason, ssl.SSLError):
+                if "fingerprint mismatch" in str(reason):
+                    return {
+                        "ok": False,
+                        "status": "fingerprint-mismatch",
+                        "version": None,
+                        "message": (
+                            "TLS fingerprint mismatch: the server "
+                            "certificate does not match the pinned "
+                            f"fingerprint. {reason}")}
+                return {
+                    "ok": False, "status": "tls-error",
+                    "version": None,
+                    "message": f"TLS error talking to "
+                               f"{self.admin_url}: {reason}"}
+            return {
+                "ok": False, "status": "unreachable",
+                "version": None,
+                "message": (
+                    f"Admin API unreachable at {self.admin_url} "
+                    f"({exc}). Is Caddy (or caddy-admin-guard) "
+                    "running and reachable from the panel?")}
+        version = self.version()
+        servers = []
+        try:
+            config = json.loads(body or b"{}")
+            servers = sorted(
+                config.get("apps", {}).get("http", {})
+                .get("servers", {}).keys())
+        except (ValueError, AttributeError):
+            pass
+        message = f"Connected to the Caddy admin API at {self.admin_url}"
+        if self.admin_token:
+            message += " (bearer token accepted)"
+        if version:
+            message += f"; Caddy {version}"
+        if servers:
+            message += "; servers: " + ", ".join(servers)
+        return {"ok": True, "status": "ok", "message": message + ".",
+                "version": version}
 
     def _adapt_with_admin_api(self, text):
         try:

@@ -233,6 +233,37 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     }
   }
+  // Settings page: Caddy admin API / caddy-admin-guard card.
+  // Test uses the card's current (unsaved) values; a blank token
+  // falls back to the effective one on the server. The result
+  // renders inside the card, under its buttons.
+  const adminForm = document.getElementById("admin-api-form");
+  const adminTestBtn = document.getElementById("admin-api-test-btn");
+  if (adminForm && adminTestBtn) {
+    adminTestBtn.addEventListener("click", async () => {
+      adminTestBtn.disabled = true;
+      const clear = adminForm.querySelector(
+        'input[name="clear_admin_token"]');
+      const payload = {
+        admin_api_url: adminForm.querySelector(
+          'input[name="admin_api_url"]').value,
+        admin_api_token: adminForm.querySelector(
+          'input[name="admin_api_token"]').value,
+        clear_admin_token: !!(clear && clear.checked),
+        admin_api_fingerprint: adminForm.querySelector(
+          'input[name="admin_api_fingerprint"]').value,
+        fingerprint_provided: true,
+        admin_api_insecure_tls: adminForm.querySelector(
+          'input[name="admin_api_insecure_tls"]').checked
+      };
+      const {ok, data} = await postJSON("/api/admin-api/test", payload);
+      showResult(adminForm.querySelector(".admin-api-test-result"),
+        ok && data.ok !== false,
+        data.message || data.error ||
+          (ok ? "Connection OK." : "Connection failed."));
+      adminTestBtn.disabled = false;
+    });
+  }
 });
 
 document.addEventListener("DOMContentLoaded", () => {

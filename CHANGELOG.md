@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Settings → Caddy admin API card: the effective admin API URL,
+  caddy-admin-guard token state, TLS fingerprint pin, and
+  insecure-TLS flag are now visible with their source
+  (environment vs saved in panel) and editable in the panel.
+  Saved values override the `CADDY_ADMIN_*` env vars per field
+  and apply immediately; clearing them falls back to the
+  environment. Includes a Test connection button that reports
+  unreachable, fingerprint mismatch, and guard-rejected token
+  (401) distinctly, with the result inside the card. Dashboard
+  shows the URL/token source next to the admin URL.
+
 ## 1.1.1 — 2026-12-13
 
 - Footer: centered, correct version label, GitHub link.

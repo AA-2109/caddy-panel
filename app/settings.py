@@ -5,7 +5,9 @@ setup happen in ``app.create_app()`` so tests can create isolated
 instances with explicit overrides.
 """
 import os
+import re
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 from pihole import normalize_piholes
 
@@ -71,6 +73,121 @@ def resolve_backup_keep(stored, env_value):
 
 MAX_PIHOLES = 8
 
+# --- Caddy admin API / caddy-admin-guard settings -------------------------
+# Env vars (CADDY_ADMIN_URL / _TOKEN / _TLS_FINGERPRINT /
+# _INSECURE_TLS) are the initial defaults — the guard installer
+# writes them into the panel env file. Values saved in Settings
+# (DB) win per field; clearing a saved value falls back to the
+# environment again. Saving a value identical to the environment
+# keeps following the environment, so a guard reinstall that
+# rotates the fingerprint in the env file is picked up.
+
+ADMIN_API_DB_KEYS = {
+    "url": "admin_api_url",
+    "token": "admin_api_token",
+    "fingerprint": "admin_api_tls_fingerprint",
+    "insecure_tls": "admin_api_insecure_tls",
+}
+
+
+def normalize_admin_url(value):
+    """Validate an admin API URL; returns it without trailing /.
+
+    Raises ValueError with a user-facing message.
+    """
+    url = str(value or "").strip()
+    if not url:
+        raise ValueError("Admin API URL must not be empty.")
+    if any(ch.isspace() for ch in url):
+        raise ValueError("Admin API URL must not contain spaces.")
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(
+            "Admin API URL must start with http:// or https://.")
+    if not parsed.hostname:
+        raise ValueError("Admin API URL must include a host.")
+    if parsed.username or parsed.password:
+        raise ValueError(
+            "Admin API URL must not contain credentials; "
+            "use the bearer token field instead.")
+    if parsed.query or parsed.fragment:
+        raise ValueError(
+            "Admin API URL must not contain a query or fragment.")
+    try:
+        parsed.port
+    except ValueError:
+        raise ValueError(
+            "Admin API URL has an invalid port.") from None
+    return url.rstrip("/")
+
+
+def normalize_admin_fingerprint(value):
+    """Validate a SHA-256 fingerprint pin.
+
+    Accepts 64 hex characters with optional colons/spaces (the
+    guard prints colon-separated uppercase); returns the canonical
+    colon-separated uppercase form, or "" for blank (no pin).
+    Raises ValueError with a user-facing message.
+    """
+    compact = re.sub(r"[\s:]", "", str(value or "")).upper()
+    if not compact:
+        return ""
+    if len(compact) != 64 or not re.fullmatch(r"[0-9A-F]+", compact):
+        raise ValueError(
+            "TLS fingerprint must be a SHA-256 fingerprint: "
+            "64 hex characters, colons optional.")
+    return ":".join(
+        compact[i:i + 2] for i in range(0, len(compact), 2))
+
+
+def fingerprint_key(value):
+    return re.sub(r"[^0-9A-Fa-f]", "", value or "").lower()
+
+
+def resolve_admin_api_settings(stored, env):
+    """Effective admin API settings + per-field source.
+
+    ``stored`` is the DB settings dict (keys from
+    ADMIN_API_DB_KEYS); ``env`` carries the environment values
+    {url, token, fingerprint, insecure_tls, url_from_env}.
+    A stored value wins; absent/blank stored falls back to env.
+    Sources: "panel" (saved in Settings), "environment", or
+    "default" (built-in loopback URL, env var unset).
+    """
+    stored = stored or {}
+
+    def pick(field_name, env_value, blank_ok=False):
+        value = stored.get(ADMIN_API_DB_KEYS[field_name])
+        if value is not None and (blank_ok or str(value).strip()):
+            return value, "panel"
+        return env_value, "environment"
+
+    url, url_source = pick("url", env["url"])
+    if url_source == "environment" and not env.get("url_from_env"):
+        url_source = "default"
+    token, token_source = pick("token", env["token"])
+    fingerprint, fingerprint_source = pick(
+        "fingerprint", env["fingerprint"])
+    insecure_raw = stored.get(ADMIN_API_DB_KEYS["insecure_tls"])
+    if insecure_raw is not None and str(insecure_raw).strip() != "":
+        insecure = str(insecure_raw).strip() in ("1", "true")
+        insecure_source = "panel"
+    else:
+        insecure = bool(env["insecure_tls"])
+        insecure_source = "environment"
+    return {
+        "url": str(url).rstrip("/"),
+        "url_source": url_source,
+        "token": token or "",
+        "token_configured": bool(token),
+        "token_source": token_source if token else None,
+        "fingerprint": fingerprint or "",
+        "fingerprint_source": (
+            fingerprint_source if fingerprint else None),
+        "insecure_tls": insecure,
+        "insecure_source": insecure_source,
+    }
+
 
 def piholes_from_env(environ=None):
     """Configured Pi-holes from the environment.
@@ -123,6 +240,10 @@ class AppConfig:
     caddy_admin_tls_fingerprint: str = ""
     # Skip TLS verification for the admin API (prefer fingerprint).
     caddy_admin_insecure_tls: bool = False
+    # True when CADDY_ADMIN_URL was actually set (env or override),
+    # vs the built-in loopback default — for the Settings source
+    # hint ("from environment" vs "default").
+    caddy_admin_url_from_env: bool = False
     homelab_domain: str = ""
     panel_hostname: str = ""
     # Upstream the managed panel site reverse-proxies to. Empty =
@@ -157,6 +278,8 @@ class AppConfig:
             "caddy_admin_insecure_tls": os.getenv(
                 "CADDY_ADMIN_INSECURE_TLS", "").strip()
                 in ("1", "true"),
+            "caddy_admin_url_from_env":
+                "CADDY_ADMIN_URL" in os.environ,
             "backup_dir": os.getenv(
                 "BACKUP_DIR", os.path.join(DATA_DIR, "backups")),
             "backup_keep": resolve_backup_keep(
@@ -195,6 +318,9 @@ class AppConfig:
                     "url": legacy_url,
                     "password": legacy_password or "",
                 }])
+            if "caddy_admin_url" in overrides:
+                overrides.setdefault(
+                    "caddy_admin_url_from_env", True)
             values.update(overrides)
         values["piholes"] = normalize_piholes(values["piholes"])
         if isinstance(values["secret_key"], str):
