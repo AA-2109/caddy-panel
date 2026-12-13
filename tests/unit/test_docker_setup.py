@@ -68,13 +68,16 @@ def test_compose_has_only_the_panel_service():
     # not replaced.
     assert "image: caddy:" not in text
     assert "image: caddy\n" not in text
-    assert '"8443:8443"' in text
-    # Admin API reached over the shared network, never published.
-    assert 'CADDY_ADMIN_URL: "http://caddy:2019"' in text
-    assert '"2019' not in text and "2019:" not in text.replace(
-        "http://caddy:2019", "")
-    # Managed panel site proxies to the panel container by name.
-    assert 'PANEL_UPSTREAM: "https://caddy-panel:8443"' in text
+    # Host networking: UI binds host 8443 directly, no port map.
+    assert "network_mode: host" in text
+    assert '"8443:8443"' not in text
+    # Admin API on host loopback; Caddy container publishes it as
+    # 127.0.0.1:2019:2019 (documented in the header comment).
+    assert 'CADDY_ADMIN_URL: "http://127.0.0.1:2019"' in text
+    assert "127.0.0.1:2019:2019" in text
+    assert "admin 0.0.0.0" not in text
+    # Managed panel site proxies to the panel on host loopback.
+    assert 'PANEL_UPSTREAM: "https://127.0.0.1:8443"' in text
     assert "restart: unless-stopped" in text
     # Shared config volume + own state volume.
     assert "caddy_config:/etc/caddy" in text
@@ -111,7 +114,8 @@ def test_readme_documents_docker_setup():
     text = _read(README)
     assert "## Run with Docker" in text
     assert "only the panel" in text
-    assert "admin 0.0.0.0:2019" in text
-    assert "publish port 2019 on the host" in text
+    assert "127.0.0.1:2019:2019" in text
+    assert "admin 0.0.0.0" not in text
+    assert "host networking" in text
     assert "docker compose logs caddy-panel" in text
     assert "`PANEL_UPSTREAM`" in text

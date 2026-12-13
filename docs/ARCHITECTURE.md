@@ -124,9 +124,12 @@ mode 0600. Downloads are POST+CSRF and audit-logged.
 The Docker image (`Dockerfile`, `docker/entrypoint.sh`,
 `docker-compose.yml`) is panel-only: it manages an existing
 Caddy through a shared config volume (Caddyfile directory,
-write access for atomic replace) and the admin API over a
-private Docker network (`admin 0.0.0.0:2019` in the global
-options, port never published). There is no bundled Caddy
+write access for atomic replace) and the admin API on host
+loopback — the panel container uses host networking and the
+Caddy container publishes its admin port as
+`127.0.0.1:2019:2019`, so the unauthenticated API never leaves
+loopback and Caddy's own config needs no change. There is no
+bundled Caddy
 binary (`CADDY_BIN` empty): validation goes through the real
 server's admin API so version/plugins always match, and the
 managed panel site upstream is configurable via

@@ -215,29 +215,32 @@ two things from your existing setup:
 1. **Write access to your Caddyfile's directory**, mounted at
    `/etc/caddy` in the panel container: the same volume or bind
    mount your Caddy container uses.
-2. **Reachability of Caddy's admin API** over a shared Docker
-   network. Add one line to your Caddyfile's global options
-   block so the API listens beyond Caddy's own localhost:
+2. **Reachability of Caddy's admin API** on host loopback.
+   Caddy's admin API stays bound to localhost, unchanged — no
+   Caddyfile edit. If Caddy runs in Docker, publish its admin
+   port on the host's loopback only, in your Caddy service:
 
-   ```
-   {
-       admin 0.0.0.0:2019
-   }
+   ```yaml
+   ports:
+     - "127.0.0.1:2019:2019"
    ```
 
-   The admin API has **no authentication**. On a private Docker
-   network shared only with the panel that is fine; **never
-   publish port 2019 on the host**. The panel is the
-   authenticated front door. (If your Caddy runs on the host
-   instead of in Docker, `network_mode: host` on the panel
-   service plus the default `CADDY_ADMIN_URL` also works.)
+   The `127.0.0.1:` prefix is essential. The admin API has
+   **no authentication**; without the prefix Docker would expose
+   it on your whole LAN, with it only processes on the host can
+   reach it. The panel container uses host networking, so it
+   talks to `http://127.0.0.1:2019` exactly like a non-Docker
+   install, and binds its UI on the host's port 8443. (Host
+   networking is Linux-only; on Docker Desktop, use the
+   LXC/native install instead. The same loopback publish also
+   works when the panel runs outside Docker, e.g. in an LXC
+   container on the same host.)
 
 [`docker-compose.yml`](docker-compose.yml) contains just the
 panel service. Either add it to your existing Caddy compose
-project (then the shared network and config volume names
-already line up), or keep it standalone and set the external
-volume/network names in the file to your Caddy project's real
-ones (`docker volume ls`, `docker network ls`). Then:
+project (then the config volume name already lines up), or keep
+it standalone and set the external volume name in the file to
+your Caddy project's real one (`docker volume ls`). Then:
 
 ```bash
 git clone https://github.com/AA-2109/caddy-panel.git

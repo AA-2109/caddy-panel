@@ -4,10 +4,12 @@
 #
 #   1. Write access to your Caddyfile's directory (mount it at
 #      /etc/caddy, the same volume/bind mount your Caddy uses).
-#   2. Reachability of Caddy's admin API (CADDY_ADMIN_URL). The
-#      admin API has no authentication: keep it on a private
-#      Docker network shared with this container, never publish
-#      port 2019. See docker-compose.yml and the README.
+#   2. Reachability of Caddy's admin API (CADDY_ADMIN_URL) on
+#      host loopback. The admin API has no authentication: it
+#      must stay on loopback. With host networking (see
+#      docker-compose.yml) this container reaches it at
+#      http://127.0.0.1:2019; a Dockerised Caddy publishes it
+#      as 127.0.0.1:2019:2019. See the README.
 #
 # Validation goes through your Caddy's admin API (plugins
 # included); there is deliberately no bundled Caddy binary whose
