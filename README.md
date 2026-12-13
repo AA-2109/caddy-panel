@@ -506,3 +506,12 @@ See [tests/README.md](tests/README.md).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 [docs/SECURITY.md](docs/SECURITY.md).
+
+## Related
+
+- [caddy-admin-guard](https://github.com/AA-2109/caddy-admin-guard)
+  — authenticated proxy for Caddy's admin API (bearer tokens,
+  endpoint allowlist, TLS, audit log). Use it when the panel runs
+  on a different host than Caddy; the panel supports it natively
+  via `CADDY_ADMIN_TOKEN` and TLS fingerprint pinning, and its
+  installer auto-configures the panel on the same host.
