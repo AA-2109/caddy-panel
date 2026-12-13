@@ -20,7 +20,12 @@ async function postJSON(url, payload) {
 }
 function showResult(el, ok, text, warning) {
   if (!el) return;
-  el.className = "result " + (ok ? (warning ? "warning" : "ok") : "error");
+  // Preserve marker classes (e.g. pihole-test-result) so scoped
+  // result elements stay findable after the first message.
+  const keep = Array.from(el.classList).filter(
+    (c) => !["result", "ok", "error", "warning"].includes(c));
+  el.className = ["result", ok ? (warning ? "warning" : "ok") : "error",
+    ...keep].join(" ");
   el.textContent = text;
 }
 // Validation errors with locations: banner lists "Line N: message"
@@ -165,6 +170,10 @@ document.addEventListener("DOMContentLoaded", () => {
       if (clear) clear.value = String(index);
     });
   }
+  function clearRowResult(row) {
+    const el = row.querySelector(".pihole-test-result");
+    if (el) { el.className = "result pihole-test-result"; el.textContent = ""; }
+  }
   function wirePiholeRow(row) {
     const test = row.querySelector(".pihole-test-btn");
     if (test) {
@@ -176,7 +185,10 @@ document.addEventListener("DOMContentLoaded", () => {
           pihole_password: row.querySelector('input[name="pihole_password"]').value
         };
         const {ok, data} = await postJSON("/api/pihole/test", payload);
-        showResult(resultElement(), ok && data.ok !== false,
+        // Result belongs to this Pi-hole row, not the section:
+        // render it inside the row's fieldset, under its buttons.
+        showResult(row.querySelector(".pihole-test-result"),
+          ok && data.ok !== false,
           data.message || data.error || (ok ? "Connection OK." : "Connection failed."));
         test.disabled = false;
       });
@@ -191,6 +203,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (input.type === "checkbox") input.checked = false;
             else input.value = "";
           });
+          clearRowResult(row);
           return;
         }
         row.remove();
@@ -212,6 +225,7 @@ document.addEventListener("DOMContentLoaded", () => {
             input.placeholder = "Not set";
           }
         });
+        clearRowResult(clone);
         rowsBox.appendChild(clone);
         wirePiholeRow(clone);
         renumberPiholeRows();

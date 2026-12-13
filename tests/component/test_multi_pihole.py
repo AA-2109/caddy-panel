@@ -276,3 +276,41 @@ def test_teleporter_download_per_pihole(authed_two_piholes):
         assert response.status_code == 200
         disposition = response.headers["Content-Disposition"]
         assert "pihole-teleporter-%s-" % name in disposition
+
+
+def test_settings_test_result_lives_inside_each_pihole_row(
+        authed_two_piholes):
+    # Regression: the per-row "Test connection" result used to
+    # render in a section-level banner under "Save Pi-hole
+    # settings" — under the whole panel, not under the Pi-hole
+    # that was tested. Each row now carries its own result div
+    # inside its fieldset, after the Test/Remove buttons.
+    import re
+    panel = authed_two_piholes
+    client = panel["client"]
+    html = client.get("/settings").get_data(as_text=True)
+    rows = re.findall(
+        r'<fieldset class="pihole-row">(.*?)</fieldset>',
+        html, re.S)
+    assert len(rows) == 2
+    for row in rows:
+        assert row.count("pihole-test-result") == 1
+        # Result sits under this row's buttons, inside the card.
+        assert row.index("pihole-test-btn") \
+            < row.index("pihole-test-result")
+        assert row.index("pihole-remove-btn") \
+            < row.index("pihole-test-result")
+    # No section-level result banner left on Settings.
+    assert 'id="result"' not in html
+    # The row test handler writes into its own row's result,
+    # never the global result element.
+    js = client.get("/static/app.js").get_data(as_text=True)
+    handler = js[js.index('row.querySelector(".pihole-test-btn")'):]
+    handler = handler[:handler.index('row.querySelector(".pihole-remove-btn")')]
+    assert 'row.querySelector(".pihole-test-result")' in handler
+    assert "resultElement()" not in handler
+    # Cloned/cleared rows start with an empty result.
+    assert "clearRowResult(clone)" in js
+    assert "clearRowResult(row)" in js
+    # showResult must not wipe the marker class on first use.
+    assert "const keep = Array.from(el.classList)" in js
