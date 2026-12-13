@@ -1,4 +1,4 @@
-# Tests — 336 tests (251 unit / 84 component / 1 e2e)
+# Tests — 338 tests (251 unit / 86 component / 1 e2e)
 
 ```bash
 .venv/bin/pip install pytest pytest-cov

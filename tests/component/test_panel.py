@@ -2,7 +2,7 @@ import io
 import json
 import tarfile
 
-from conftest import PASSWORD, csrf
+from conftest import PASSWORD, csrf, login
 
 
 def test_auth_required_everywhere(panel):
@@ -16,6 +16,29 @@ def test_auth_required_everywhere(panel):
         "/api/validate", json={"text": "x.lan {}"},
         headers={"X-CSRF-Token": csrf(client)})
     assert response.status_code == 401
+
+
+def test_footer_version_github_link_centered(panel):
+    import re
+    from pathlib import Path
+
+    import version
+
+    client = panel["client"]
+    pages = [client.get("/login").get_data(as_text=True)]
+    login(panel)
+    pages.append(client.get("/").get_data(as_text=True))
+    for html in pages:
+        footer = re.search(r"<footer>.*?</footer>", html, re.S).group(0)
+        assert f"Caddy Panel {version.__version__}" in footer
+        assert 'href="https://github.com/AA-2109/caddy-panel"' in footer
+        assert 'target="_blank"' in footer
+        assert 'rel="noopener noreferrer"' in footer
+        assert ">GitHub</a>" in footer
+    css = (Path(__file__).resolve().parents[2] / "app" / "static" /
+           "styles.css").read_text(encoding="utf-8")
+    footer_rule = re.search(r"^footer\{[^}]*\}", css, re.M | re.S).group(0)
+    assert "text-align:center" in footer_rule.replace(" ", "")
 
 
 def test_login_wrong_password_and_lockout(panel):
