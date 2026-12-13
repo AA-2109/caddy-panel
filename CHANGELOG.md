@@ -2,10 +2,15 @@
 
 ## 1.1.1 — 2026-12-13
 
+- Footer: centered, correct version label, GitHub link.
+- Pi-hole connection-test results appear inside that Pi-hole's
+  card instead of under the whole settings panel.
+
+## 1.1.0 — 2026-12-13
+
 - Multiple Pi-holes: configure up to eight Pi-hole instances
-  (Settings), with per-instance connection tests whose results now
-  appear inside that Pi-hole's card; DNS status and record sync
-  cover every configured instance.
+  (Settings), with per-instance connection tests; DNS status and
+  record sync cover every configured instance.
 - Panel-only Docker image and compose setup for managing an
   existing Caddy, using host networking and Caddy's admin API
   published on host loopback only (`127.0.0.1:2019:2019`) — no
@@ -14,7 +19,6 @@
   admin API calls and `CADDY_ADMIN_TLS_FINGERPRINT` certificate
   pinning, so the panel can run on a different host than Caddy.
   The guard installer auto-populates these variables same-host.
-- Footer: centered, shows the version and a GitHub link.
 - Dependencies: gunicorn 27.
 
 ## 1.0.0 — 2026-12-12
