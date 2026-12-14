@@ -65,12 +65,12 @@
 {% macro host_row(item, domain, record_ip, editor_url) %}
 <tr class="status-{{ item.status|replace(" ", "-") }}">
   <td class="host-cell">{{ host_name(item.hostname, domain) }}</td>
-  <td class="mono-cell">
+  <td class="mono-cell" data-label="Proxies to">
     {%- if item.upstreams %}<span class="mono">{{ item.upstreams|join(", ") }}</span>
     {%- elif item.directives %}<span class="mono muted">{{ item.directives|reject("equalto", "root")|join(", ") }}</span>
     {%- else %}<span class="faint">—</span>{% endif -%}
   </td>
-  <td class="dns-cell">{{ dns_cell(item, record_ip) }}</td>
+  <td class="dns-cell" data-label="Pi-hole DNS">{{ dns_cell(item, record_ip) }}</td>
   <td class="actions-cell">{{ host_actions(item, editor_url) }}</td>
 </tr>
 {% endmacro %}

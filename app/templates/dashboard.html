@@ -16,7 +16,7 @@
     <dl class="facts">
       <dt>Admin URL</dt><dd><code>{{ status.admin_url }}</code>{% if status.token_configured %} <span class="badge ok" title="Requests carry a caddy-admin-guard bearer token">token configured</span>{% endif %} <span class="small muted">({% if status.url_source == 'panel' %}saved in panel{% elif status.url_source == 'environment' %}from environment{% else %}default{% endif %}{% if status.token_configured %}, token {% if status.token_source == 'panel' %}saved in panel{% else %}from environment{% endif %}{% endif %}; <a href="{{ url_for('settings_page') }}#admin-api">Settings</a>)</span></dd>
       <dt>Binary</dt><dd><code>{{ status.binary or "not found" }}</code></dd>
-      <dt>Version</dt><dd>{{ status.version or "unknown" }}</dd>
+      <dt>Version</dt><dd>{% if status.version %}<span title="{{ status.version }}">{{ status.version_short }}</span>{% else %}unknown{% endif %}</dd>
     </dl>
     {% if status.servers %}
     <div class="table-wrap"><table><tr><th>Server</th><th>Listen</th><th>Routes</th></tr>
@@ -75,13 +75,13 @@
       <td class="host-cell">
         {% for address in site.addresses %}{{ host_name(address, homelab.domain) }}{% if not loop.last %}<span class="faint">, </span>{% endif %}{% endfor %}
       </td>
-      <td class="mono-cell">
+      <td class="mono-cell" data-label="Proxies to">
         {%- if site.upstreams %}<span class="mono">{{ site.upstreams|join(", ") }}</span>
         {%- else %}<span class="faint">—</span>{% endif %}
         {% set chips = site.directives|reject("equalto", "reverse_proxy")|list if site.upstreams else site.directives %}
         {% if chips %}<div class="host-chips">{% for directive in chips %}<span class="chip">{{ directive }}</span>{% endfor %}</div>{% endif %}
       </td>
-      <td class="dns-cell">
+      <td class="dns-cell" data-label="Pi-hole DNS">
         {% for dns in site.dns %}
           {% if site.dns|length > 1 %}<div class="dns-name">{{ host_name(dns.hostname, homelab.domain) }}</div>{% endif %}
           {{ dns_cell(dns, pihole.record_ip) }}

@@ -216,3 +216,26 @@ def test_editor_no_silent_noop_buttons(authed):
         "/static/styles.css").get_data(as_text=True)
     assert "appearance:none" in css  # select chevron inside field
     assert "button.warning" in css
+
+
+def test_dashboard_version_short_with_full_title(authed):
+    # Fake caddy reports "v2.10.2 fake": dashboard shows the short
+    # version, full build string only in the tooltip.
+    html = authed["client"].get("/").get_data(as_text=True)
+    assert '<span title="v2.10.2 fake">v2.10.2</span>' in html
+
+
+def test_responsive_tables_stack_instead_of_scrolling(authed):
+    css = authed["client"].get(
+        "/static/styles.css").get_data(as_text=True)
+    # No table forces a minimum width wider than a phone; list
+    # tables stack into labelled rows on narrow screens.
+    assert "table{width:100%;border-collapse" in css
+    assert "@media (max-width:1024px)" in css
+    assert "attr(data-label)" in css
+    assert ".host-table{min-width:800px}" not in css
+    # Nav wraps instead of scrolling sideways.
+    assert "nav{order:3;width:100%;flex-wrap:wrap}" in css
+    html = authed["client"].get("/").get_data(as_text=True)
+    assert 'data-label="Proxies to"' in html
+    assert 'data-label="Pi-hole DNS"' in html

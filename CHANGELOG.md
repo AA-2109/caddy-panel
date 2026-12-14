@@ -12,6 +12,11 @@
   unreachable, fingerprint mismatch, and guard-rejected token
   (401) distinctly, with the result inside the card. Dashboard
   shows the URL/token source next to the admin URL.
+- Responsive layout: no horizontal scrollbars on narrow screens.
+  Site/record/history tables stack into labelled rows below
+  1024px, the servers table fits its card, the nav wraps, and
+  the dashboard shows the short Caddy version (full build string
+  in the tooltip).
 
 ## 1.1.1 — 2026-12-13
 

@@ -49,8 +49,8 @@
 {% for record in section.records %}
   <tr>
     <td class="host-cell">{{ host_name(record.hostname, homelab.domain) }}</td>
-    <td class="mono-cell"><span class="mono">{{ record.ip or record.target }}</span></td>
-    <td>{% set tip = {"A": "A record — maps the hostname to an IPv4 address",
+    <td class="mono-cell" data-label="IP / target"><span class="mono">{{ record.ip or record.target }}</span></td>
+    <td data-label="Type">{% set tip = {"A": "A record — maps the hostname to an IPv4 address",
                       "AAAA": "AAAA record — maps the hostname to an IPv6 address",
                       "CNAME": "CNAME record — alias that maps the hostname to another hostname"}.get(record.kind) %}
       <span class="badge"{% if tip %} tabindex="0" data-tip="{{ tip }}" aria-label="{{ record.kind }}: {{ tip }}"{% endif %}>{{ record.kind }}</span>

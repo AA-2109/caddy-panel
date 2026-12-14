@@ -251,12 +251,16 @@ class CaddyClient:
 
     def status(self):
         """Dashboard status; never raises for an unreachable API."""
+        version = self.version()
         result = {
             "admin_url": self.admin_url,
             "token_configured": bool(self.admin_token),
             "reachable": False,
             "error": None,
-            "version": self.version(),
+            "version": version,
+            # "v2.11.9 h1:<build hash>=" -> "v2.11.9"; the full
+            # string stays in "version" for the tooltip.
+            "version_short": version.split()[0] if version else None,
             "binary": self.binary_path(),
             "servers": [],
             "apps": [],
@@ -372,7 +376,7 @@ class CaddyClient:
         if self.admin_token:
             message += " (bearer token accepted)"
         if version:
-            message += f"; Caddy {version}"
+            message += f"; Caddy {version.split()[0]}"
         if servers:
             message += "; servers: " + ", ".join(servers)
         return {"ok": True, "status": "ok", "message": message + ".",

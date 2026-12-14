@@ -57,21 +57,23 @@ footer{max-width:1240px;margin:0 auto;padding:0 1.1rem 1.5rem;
 footer a{color:var(--muted)}
 footer a:hover{color:var(--link)}
 .page-head{margin:0 0 1.1rem}
-.page-head .sub{color:var(--muted);max-width:72ch;margin:0}
+.page-head .sub{color:var(--muted);max-width:72ch;margin:0;
+  overflow-wrap:anywhere}
 
 /* --- cards, grids, tables ------------------------------------------- */
 .card{background:var(--panel);border:1px solid var(--border);
   border-radius:var(--radius);box-shadow:var(--shadow);
   padding:1.05rem 1.15rem;margin:0 0 1rem;min-width:0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));
+.grid{display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));
   gap:1rem;margin-bottom:1rem}
 .grid>.card{margin:0;display:flex;flex-direction:column}
 /* Action buttons pinned to the card bottom so they align across
    equal-height cards in a grid row (no dead space under buttons). */
 .toolbar.card-actions{margin-top:auto;margin-bottom:0;
   padding-top:.9rem}
-.table-wrap{overflow-x:auto;margin:0 -.2rem;padding:0 .2rem}
-table{width:100%;min-width:600px;border-collapse:collapse;font-size:.93rem}
+.table-wrap{margin:0 -.2rem;padding:0 .2rem}
+table{width:100%;border-collapse:collapse;font-size:.93rem}
 th{color:var(--faint);font-size:.74rem;font-weight:650;
   text-transform:uppercase;letter-spacing:.06em;text-align:left;
   padding:.45rem .6rem;border-bottom:1px solid var(--border-strong)}
@@ -218,7 +220,8 @@ form .toolbar{margin-top:1.1rem}
 .catalog-list{overflow-y:auto;min-height:0;margin:0 -.4rem;padding:0 .4rem}
 .catalog details{margin:.15rem 0}
 .catalog summary{cursor:pointer;font-weight:650;font-size:.88rem;
-  color:var(--muted);padding:.4rem .2rem;border-radius:6px}
+  color:var(--muted);padding:.4rem .2rem;border-radius:6px;
+  overflow-wrap:anywhere}
 .catalog summary:hover{color:var(--text);background:var(--panel2)}
 .catalog .entry{position:relative;padding:.5rem .55rem;
   border-radius:var(--radius-s);
@@ -337,13 +340,12 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
 /* Aligned columns sized to content; status pill in its own column.
    Fixed layout + % widths keep columns from sprawling with a huge
    empty middle, and long hostnames truncate instead of pushing
-   the pill out of alignment. Scrolls in-card on mobile. */
+   the pill out of alignment. Below 1024px rows stack (see the
+   responsive block) instead of scrolling sideways. */
 /* Actions column is wide enough for the 4-button row
    (Add/Fix DNS record + Open + Edit site + Copy) on one line;
    the group is right-aligned so Open/Edit/Copy line up vertically
-   across rows and Add/Fix sits left of them without shifting them.
-   Below the min-width the table scrolls in-card instead of wrapping
-   buttons onto a second line. */
+   across rows and Add/Fix sits left of them without shifting them. */
 .host-table{min-width:960px;table-layout:fixed}
 .host-table th:nth-child(1){width:22%}
 .host-table th:nth-child(2){width:17%}
@@ -403,12 +405,49 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
   .catalog{position:static;max-height:none}
   .catalog-list{max-height:46vh}
 }
+/* Narrow screens: list tables become stacked rows — hostname as the
+   row title, labelled values under it, actions wrap at the bottom.
+   No sideways scrolling anywhere; the status accent moves to the
+   row's left edge. */
+@media (max-width:1024px){
+  .host-table,.record-table,.card .history-table{min-width:0;
+    table-layout:auto}
+  .host-table thead,.history-table thead{display:none}
+  .host-table tbody,.host-table tr,.host-table td,
+  .history-table tbody,.history-table tr,.history-table td{
+    display:block;width:auto}
+  .host-table tr,.history-table tr{padding:.65rem 0 .7rem .7rem;
+    border-bottom:1px solid var(--border)}
+  .host-table tr:last-child,.history-table tr:last-child{
+    border-bottom:0}
+  .host-table td,.history-table td{border-bottom:0;
+    padding:.16rem .1rem;white-space:normal;overflow:visible}
+  .host-table td[data-label]::before,
+  .history-table td[data-label]::before{
+    content:attr(data-label);display:inline-block;width:7.6rem;
+    margin-right:.6rem;vertical-align:top;color:var(--faint);
+    font-size:.74rem;font-weight:650;text-transform:uppercase;
+    letter-spacing:.06em;padding-top:.22rem;white-space:nowrap}
+  .host-table .host-cell{margin-bottom:.15rem}
+  .host-table .host-name{white-space:normal;overflow-wrap:anywhere}
+  .host-table .mono-cell .mono{overflow-wrap:anywhere}
+  .host-table .dns-cell .dns-detail{display:inline;margin-left:.5rem}
+  .host-table tr.status-present{box-shadow:inset 3px 0 0 var(--accent)}
+  .host-table tr.status-missing,.host-table tr.status-elsewhere{
+    box-shadow:inset 3px 0 0 var(--warn)}
+  .host-table tr.status-present td:first-child,
+  .host-table tr.status-missing td:first-child,
+  .host-table tr.status-elsewhere td:first-child{box-shadow:none}
+  .host-table .actions-cell,.history-table .actions-cell{
+    text-align:left;white-space:normal;margin-top:.45rem}
+  .host-table .row-actions,.history-table .row-actions{
+    justify-content:flex-start;flex-wrap:wrap}
+}
 @media (max-width:640px){
   main{padding:1rem .7rem 2.5rem}
   header{padding:.5rem .7rem;gap:.5rem}
-  nav{order:3;width:100%;overflow-x:auto;flex-wrap:nowrap;
-    padding-bottom:.2rem}
-  nav a{white-space:nowrap}
+  nav{order:3;width:100%;flex-wrap:wrap}
+  nav a{white-space:nowrap;padding:.28rem .55rem}
   .card{padding:.9rem}
   .args{grid-template-columns:1fr}
   .editor-toolbar{top:6.2rem}
@@ -418,16 +457,7 @@ pre.diff{overflow:auto;background:var(--inset);border:1px solid var(--border);
   .facts{grid-template-columns:1fr;gap:.1rem}
   .facts dt{margin-top:.45rem}
   button,.btn{white-space:normal}
-  /* Table scrolls in-card; actions column stays wide enough for
-     all four buttons on one line, DNS pill starts in view. */
-  .host-table{min-width:800px}
-  .host-table:not(.record-table) th:nth-child(1){width:17%}
-  .host-table:not(.record-table) th:nth-child(2){width:12%}
-  .host-table:not(.record-table) th:nth-child(3){width:26%}
-  .host-table:not(.record-table) th:nth-child(4){width:45%}
-  .record-table{min-width:560px}
   .host-name{font-size:.95rem}
-  .host-table td{padding:.55rem .45rem}
 }
 
 /* --- history ------------------------------------------------------------ */
