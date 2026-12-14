@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.2 — 2026-12-14
 
 - Settings → Caddy admin API card: the effective admin API URL,
   caddy-admin-guard token state, TLS fingerprint pin, and
